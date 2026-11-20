@@ -11,7 +11,8 @@
 #define SiPMDataReader_t
 
 // Flag to read both cassette and robot data
-#define readbothmodes
+// Reads only robot data when not flagged
+//#define readbothmodes
 
 #include "global_vars.hpp"
 
@@ -185,17 +186,17 @@ private:
       
       // Append to valid/invalid
       // Note that a tray may have valid robot data and valid non-robot data!
+#ifdef readbothmodes
       if (is_valid_cassette) {
         valid_trays->push_back(*it);
         valid_modes->push_back(0);
-      } 
-#ifdef readbothmodes
+      }
       if (is_valid_robot) {
         valid_trays->push_back(*it);
         valid_modes->push_back(1);
       }
 #else
-      if (is_valid_robot && !is_valid_cassette) {
+      if (is_valid_robot) {
         valid_trays->push_back(*it);
         valid_modes->push_back(1);
       } 

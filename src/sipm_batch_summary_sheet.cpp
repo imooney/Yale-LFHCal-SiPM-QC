@@ -95,7 +95,7 @@ void sipm_batch_summary_sheet(const char* traylist_identifier = "production") {
   
   // Paper specific style settings
 #ifdef paperplot
-  
+  countSiPMsAllTrays(true);
   
 #endif
   
@@ -1080,8 +1080,13 @@ void makeIndexedTray(bool flag_run_at_25_celcius,
   gCanvas_double->SetCanvasSize(300+50*n_trays, 750);
   cpads.clear();
   cpads.push_back(std::vector<TPad*>());
+#ifdef paperplot
+  cpads[0].push_back(buildPad("index_tray_0", 0, 1./2, 1, 1));
+  cpads[0].push_back(buildPad("index_tray_1", 0, 0, 1, 1./2));
+#else
   cpads[0].push_back(buildPad("index_tray_0", 0, 1./3, 1, 1));
   cpads[0].push_back(buildPad("index_tray_1", 0, 0, 1, 1./3));
+#endif
   
   // Set up main pad: 300+50*n x 500
   cpads[0][0]->cd();

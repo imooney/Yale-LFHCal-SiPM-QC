@@ -16,6 +16,7 @@
 #ifndef sipm_analysis_helper_h
 #define sipm_analysis_helper_h
 
+
 //========================================================================== Forward declarations
 
 // Small/general utils
@@ -25,7 +26,7 @@ float                         getAvgFromVectorPointer(std::vector<float>* vec);
 
 
 // Small Analysis Subroutines: Counting/Tallying
-int                           countSiPMsAllTrays();
+int                           countSiPMsAllTrays(bool print_SiPMs = false);
 int                           countValidSiPMs(int tray_index);
 int                           countValidSiPMsBatch(std::string batch_label);
 int                           countOutliersVpeak(int tray_index,
@@ -88,15 +89,24 @@ float getAvgFromVectorPointer(std::vector<float>* vec) {
 
 // Count the SiPMs in all available trays
 // Important since the data could vary if some trays are incomplete
-int countSiPMsAllTrays() {
+int countSiPMsAllTrays(bool print_SiPMs) {
   if (!checkReader()) return 0;
   int count_SiPM = 0;
+  int count_trays = 0;
   for (std::vector<IV_data*>::iterator tray_to_analyze = gReader->GetIV()->begin();
        tray_to_analyze != gReader->GetIV()->end(); ++tray_to_analyze) {
+    int valid_this_tray = 0;
     for (std::vector<float>::iterator it = (*tray_to_analyze)->IV_Vpeak->begin();
          it != (*tray_to_analyze)->IV_Vpeak->end(); ++it) {
       if (*it == -999 || std::isnan(*it)) continue; // -999: failed measurement or missing SiPM
       ++count_SiPM;
+      ++valid_this_tray;
+    }
+    
+    if (print_SiPMs) {
+      std::cout << "Tray #" << gReader->GetTrayStrings()->at(count_trays) << " :: ";
+      std::cout << valid_this_tray << " / 460 SiPMs." << std::endl;
+      ++count_trays;
     }
   }return count_SiPM;
 }// End of sipm_analysis_helper::countSiPMsAllTrays

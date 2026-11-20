@@ -23,6 +23,8 @@
 #include "SiPMDataReader.hpp"
 #include "sipm_analysis_helper.hpp"
 
+//#define finalplot
+
 // Toggle between fit modes:
 //    fit1 :: Default (as described in ref. with 3rd der from SG, no smoothing)
 //    fit2 :: fixpeak (fit only to peaks, and use the extracted peaks to solve for parameters)
@@ -38,7 +40,7 @@ bool use_DMM_over_SMU = true;
 char voltage_type_str[2][5] = {"SMU","DMM"};
 double voltplot_limits_static[2] = {30.95, 39.3};
 
-bool flag_run_at_25_celcius = false;
+bool flag_run_at_25_celcius = true;
 double tempcoeff = 0.034; // 34 mV / C
 char string_tempcorr[2][50] = {"#color[2]{#bf{NOT}} Temperature corrected to 25C","Temperature corrected to 25C"};
 char string_tempcorr_short[2][10] = {"raw","tcorr"};
@@ -46,10 +48,16 @@ char string_tempcorr_short[2][10] = {"raw","tcorr"};
 // Controls for the Savitzky-Golay filter
 int SG_poly_order = 3;
 int SG_window_oneside = 5; // Full convolution window size is 2r + 1
-const int nsmooths = 1;
+const int nsmooths = 3;
 
 // Controlls for gaussian fit in fixpeak mode
 int nbin_fit_range_gauss = 3;
+
+
+// For computing systematic errors
+double nominal_moments[3] = {
+  0.710034, 0.021721, -0.321198
+};
 
 // Debug flag
 bool _debug = false;
@@ -84,7 +92,11 @@ void analyze_third_derivative() {
   gPad->SetTicks(1,1);
   
   gCanvas_double = new TCanvas();
+#ifdef finalplot
+  gCanvas_double->SetCanvasSize(1000, 350);
+#else
   gCanvas_double->SetCanvasSize(1000, 500);
+#endif
   gCanvas_double->Divide(2, 1);
   
   gCanvas_double->cd(1);
@@ -100,10 +112,18 @@ void analyze_third_derivative() {
   gCanvas_double->cd(2);
   gPad->SetTicks(1,1);
   gPad->SetRightMargin(0.03);
-  gPad->SetLeftMargin(0.11);
+  gPad->SetLeftMargin(0.16);
   gPad->SetBottomMargin(0.085);
   gPad->SetTopMargin(0.09);
   gCanvas_double->SetRightMargin(gPad->GetRightMargin() / 2);
+  
+  Int_t plot_colors_finalmode[5] = {
+    getTColorFromHex("#0000FF"), // data color
+    getTColorFromHex("#D1002F"), // fit window color
+    getTColorFromHex("#0F7000"), // fit curves
+    getTColorFromHex("#262626"), // Breakdown voltage
+    getTColorFromHex("#FF9505")  // Model fit
+  };
   
   
   
@@ -153,7 +173,7 @@ void analyze_third_derivative() {
   for (int i_robot = 0; i_robot < 2; ++i_robot) {
     hist_params[i_robot][0] = new TH1D(Form("hist_A_%s", string_robotmode[i_robot]), 
                                        ";A [A / V^{3}];1/N^{fit} dN^{fit}/dA [V^{3}/A]",
-                              nbin_params, 0, 1.2e-6);
+                              nbin_params, 0, 1.2e-3);
     hist_params[i_robot][0]->SetLineColor(color_robotmode[i_robot]);
     hist_params[i_robot][0]->SetMarkerColor(color_robotmode[i_robot]);
     
@@ -234,6 +254,10 @@ void analyze_third_derivative() {
   
   bool drawn_text = false;
   for (int i_tray = 0; i_tray < finalReader->GetTrayStrings()->size(); ++i_tray) {
+    
+#ifdef finalplot
+    if (finalReader->GetTrayStrings()->at(i_tray).compare("251113-2101") != 0) continue;
+#endif
     
     // *----------------- Set up / check key directories
     std::cout << "Beginning analysis for tray number " << finalReader->GetTrayStrings()->at(i_tray) << std::endl;
@@ -336,9 +360,7 @@ void analyze_third_derivative() {
         }
       }// End of debug print
       
-      // Convert current from mA to A
-      // TODO understand if this is correct
-      for (int i = 0; i < n_points; ++i) *(array_I+i) *= 1e-3;
+      
       
       
       // ----------------------------------------------------------------- Computing the 3rd Derivative with SG Coefficients
@@ -403,12 +425,19 @@ void analyze_third_derivative() {
       if (_debug) std::cout << "Fitting in range [" << fitrange[0] << ',' << fitrange[1] << ']' << std::endl;
       
       
+#ifdef finalplot
       // Definition of the data in TGraph fomat
+      TGraph* graph3der = new TGraph(n_points - 2*SG_window_oneside,         // Number of sample points
+                                     array_V + SG_window_oneside,            // Voltage data
+                                     sg_3der_result + SG_window_oneside);    // Current data
+#else
+      // Definition of the data in TGraphErrors fomat (errors necessary for fit1 mode
       TGraphErrors* graph3der = new TGraphErrors(n_points - 2*SG_window_oneside,        // Number of sample points
                                                  array_V + SG_window_oneside,           // Voltage data
                                                  sg_3der_result + SG_window_oneside,    // Current data
                                                  error_V + SG_window_oneside,           // Voltage error
                                                  error_I + SG_window_oneside);          // Current error
+#endif
       
       
       //  -------------------------------------------------------------------------------------------------------- Fitmode 1 (default)
@@ -465,7 +494,7 @@ void analyze_third_derivative() {
               //   - SMG fails
               //
               TFitResultPtr fit_result = graph3der->Fit(func_form, "SMQN", "",fitrange[0], fitrange[1]);
-              //          TFitResultPtr fit_result = graph3der->Fit(func_form, "SMGFQ", "",fitrange[0], fitrange[1]).Get();
+//              TFitResultPtr fit_result = graph3der->Fit(func_form, "SMGFQ", "",fitrange[0], fitrange[1]).Get();
               if (fit_result->Chi2() <= 0) continue;
               if (std::fabs(func_form->GetParameter(0)) > 1) continue;
               
@@ -562,6 +591,7 @@ void analyze_third_derivative() {
         parm_V[i_SiPM] = -999;
         parm_s[i_SiPM] = -999;
         parm_h[i_SiPM] = -999;
+        hist_hratio[is_robot]->Fill(hratio);
         hist_hratio_failed[is_robot]->Fill(hratio);
         corrdata_3derV.push_back(-999);
         corrdata_3derH.push_back(-999);
@@ -599,10 +629,11 @@ void analyze_third_derivative() {
       hist_hratio[is_robot]->Fill(hratio);
       
       // Correlation plots
-      corrdata_3derV.push_back(bestparams_baseform[1]);
-      corrdata_3derH.push_back(bestparams_baseform[1] + bestparams_baseform[3]);
-      corr_global_3derV[is_robot].push_back(bestparams_baseform[1]);
-      corr_global_3derH[is_robot].push_back(bestparams_baseform[1] + bestparams_baseform[3]);
+      double tcorr_add = (flag_run_at_25_celcius)*(tempcoeff * (25 - gReader->GetIV()->at(i_tray)->avg_temp->at(i_SiPM)));
+      corrdata_3derV.push_back(bestparams_baseform[1] + tcorr_add);
+      corrdata_3derH.push_back(bestparams_baseform[1] + tcorr_add + bestparams_baseform[3]);
+      corr_global_3derV[is_robot].push_back(bestparams_baseform[1] + tcorr_add);
+      corr_global_3derH[is_robot].push_back(bestparams_baseform[1] + tcorr_add + bestparams_baseform[3]);
       
       if (_print_fit_info) {
         std::cout << "Best parameters :: {";
@@ -625,11 +656,12 @@ void analyze_third_derivative() {
         gPad->SetLogy();
         TGraph* graphIVdata = new TGraph(n_points, array_V, array_I);
         graphIVdata->SetName(Form("graphIV_%s_%s_%i_%i",trayno,voltage_type_str[use_DMM_over_SMU],row_index,col_index));
-        graphIVdata->SetTitle(Form(";%s Voltage [V];Current [A]",voltage_type_str[use_DMM_over_SMU]));
+        graphIVdata->SetTitle(Form(";%s Voltage [V];SiPM Current [A]",voltage_type_str[use_DMM_over_SMU]));
         graphIVdata->SetLineColor(kBlue);
         graphIVdata->SetMarkerColor(kBlack);
         graphIVdata->SetMarkerStyle(6);
-        graphIVdata->Draw("apc");
+        graphIVdata->GetYaxis()->SetRangeUser(array_I[0]/2.0, array_I[n_points - 1]*1.5);
+        graphIVdata->Draw("apcg");
         obj_list->AddLast(graphIVdata);
         
         // Draw the third derivative estimate and corresponding fit
@@ -637,12 +669,58 @@ void analyze_third_derivative() {
         double rangemult = 2 - is_robot;
         graph3der->SetName(Form("graph3der_%s_%s_%i_%i",trayno,voltage_type_str[use_DMM_over_SMU],row_index,col_index));
         graph3der->SetTitle(Form(";%s Voltage [V];3^{rd} Derivative d^{3}I/dV^{3} [A / V^{3}]",voltage_type_str[use_DMM_over_SMU]));
+        
+        
+#ifdef finalplot
+        graph3der->GetYaxis()->SetRangeUser(-55e-9 / diff_cubed * rangemult, 5.5e-8 / diff_cubed * rangemult);
+        graph3der->SetLineColor(plot_colors_finalmode[0]);
+        graph3der->SetMarkerColor(plot_colors_finalmode[0]);
+        graph3der->SetMarkerStyle(7);
+        graph3der->SetLineWidth(2);
+        
+        // gather only data used in the fitting
+        std::vector<double> gaussfit_Vdat;
+        std::vector<double> gaussfit_3dat;
+        for (int i = 0; i <= fit_baseline[1] + nbin_fit_range_gauss; ++i) {
+          if ((i >= fit_baseline[0] - nbin_fit_range_gauss && i <= fit_baseline[0] + nbin_fit_range_gauss) ||
+              (i >= fit_baseline[1] - nbin_fit_range_gauss && i <= fit_baseline[1] + nbin_fit_range_gauss)) {
+            gaussfit_Vdat.push_back(array_V[i]);
+            gaussfit_3dat.push_back(sg_3der_result[i]);
+          }
+        }
+        
+        
+        TGraph* graph_fit_data = new TGraph(gaussfit_Vdat.size(), gaussfit_Vdat.data(), gaussfit_3dat.data());
+        graph_fit_data->SetMarkerColor(plot_colors_finalmode[1]);
+        graph_fit_data->SetMarkerStyle(8);
+        
+        TMultiGraph* graphAllData = new TMultiGraph();
+        graphAllData->Add(graph3der, "l");
+        graphAllData->Add(graph_fit_data, "p");
+        graphAllData->GetXaxis()->SetTitle(graph3der->GetXaxis()->GetTitle());
+        graphAllData->GetYaxis()->SetTitle(graph3der->GetYaxis()->GetTitle());
+        graphAllData->GetYaxis()->SetRangeUser(-50e-9 / diff_cubed * rangemult, 9.5e-8 / diff_cubed * rangemult);
+        graphAllData->Draw("a");
+        graphAllData->GetXaxis()->SetTitleSize(0.05);
+        graphAllData->GetXaxis()->SetTitleOffset(0.9);
+        graphAllData->GetYaxis()->SetTitleSize(0.05);
+        graphAllData->GetYaxis()->SetTitleOffset(1.1);
+        
+        gPad->Update();
+        TLine* zeroline = new TLine();
+        zeroline->DrawLine(gPad->GetUxmin(), 0, gPad->GetUxmax(), 0);
+        
+        func_form->SetLineColorAlpha(plot_colors_finalmode[4], 1.0);
+        func_form->SetLineWidth(2);
+        func_form->Draw("same");
+#else
+        graph3der->GetYaxis()->SetRangeUser(-60e-9 / diff_cubed * rangemult, 9e-8 / diff_cubed * rangemult);
         graph3der->SetLineColor(kBlack);
         graph3der->SetMarkerColor(kBlack);
         graph3der->SetMarkerStyle(6);
-        graph3der->GetYaxis()->SetRangeUser(-60e-12 / diff_cubed * rangemult, 9e-11 / diff_cubed * rangemult);
         graph3der->Draw("ap");
         func_form->Draw("same");
+#endif
         obj_list->AddLast(graph3der);
         
         
@@ -665,14 +743,38 @@ void analyze_third_derivative() {
         
         // Draw gaussian peak fits for each peak
         for (int i = 0; i < 2; ++i) {
+#ifdef finalplot
+          peak_fit_gauss[i]->SetLineColor(plot_colors_finalmode[2]);
+          peak_fit_gauss[i]->SetLineStyle(1);
+          peak_fit_gauss[i]->SetLineWidth(2);
+#else
           peak_fit_gauss[i]->SetLineColorAlpha(kAzure+2, 0.5);
           peak_fit_gauss[i]->SetLineStyle(1);
           peak_fit_gauss[i]->SetLineWidth(2);
+#endif
           peak_fit_gauss[i]->Draw("same");
-          
+
+#ifndef finalplot
           peak_line->DrawLine(peak_fit_gauss[i]->GetParameter(1), 0,
                               peak_fit_gauss[i]->GetParameter(1), 1.3*peak_fit_gauss[i]->GetParameter(0));
+#endif
         }// End of gauss peak drawing
+#endif
+        
+        
+#ifdef finalplot
+        gPad->Update();
+        peak_line->DrawLine(bestparams_baseform[1], gPad->GetUymin(),
+                            bestparams_baseform[1], gPad->GetUymax());
+        
+        TLegend* leg_finalplot = new TLegend(0.195, 0.65, 0.55, 0.88);
+        leg_finalplot->AddEntry(graph3der, "SG-Smoothed Data", "l");
+        leg_finalplot->AddEntry(peak_fit_gauss[0], "Gaussian Fits", "l");
+        leg_finalplot->AddEntry(graph_fit_data, "Fit Window", "p");
+        leg_finalplot->AddEntry(func_form, "Peak-Fixed Model Fit", "l");
+        leg_finalplot->AddEntry(peak_line, "Breakdown Voltage", "l");
+        leg_finalplot->SetLineWidth(0);
+        leg_finalplot->Draw();
 #endif
         
         // Draw some text giving info on the setup
@@ -691,6 +793,8 @@ void analyze_third_derivative() {
           drawn_text = true;
         }// End of single use draw
         
+        
+#ifndef finalplot
         // Draw parameter text, should be cleared on each iteration
         obj_list->AddLast(drawText(Form("Hamamatsu #bf{%s} [#color[2]{%s}]",
                                         Hamamatsu_SiPM_Code,
@@ -714,12 +818,16 @@ void analyze_third_derivative() {
         // Fit results
         char latex_fit_form[200] = "#frac{d^{3}I}{dV^{3}} = A #left(2 #minus #frac{h}{#sigma^{2}} (V #minus V_{0}) #right) Exp#left[#frac{#minus(V #minus V_{0})^{2}}{2#sigma^{2}} #right]";
         obj_list->AddLast(drawText(latex_fit_form, 0.07 + gPad->GetLeftMargin(), 0.90 - gPad->GetTopMargin(), false, kBlack, 0.035));
-        obj_list->AddLast(drawText(Form("A = %.4fE-6",bestparams_baseform[0]/1e-6), 0.05 + gPad->GetLeftMargin(), 0.83 - gPad->GetTopMargin(), false, kBlack, 0.04));
+        obj_list->AddLast(drawText(Form("A = %.4fE-3",bestparams_baseform[0]/1e-3), 0.05 + gPad->GetLeftMargin(), 0.83 - gPad->GetTopMargin(), false, kBlack, 0.04));
         obj_list->AddLast(drawText(Form("h = %.4f",-bestparams_baseform[3]), 0.05 + gPad->GetLeftMargin(), 0.78 - gPad->GetTopMargin(), false, kBlack, 0.04));
         obj_list->AddLast(drawText(Form("#sigma = %.4f",bestparams_baseform[2]), 0.05 + gPad->GetLeftMargin(), 0.73 - gPad->GetTopMargin(), false, kBlack, 0.04));
         obj_list->AddLast(drawText(Form("V_{0} = %.4f",bestparams_baseform[1]), 0.05 + gPad->GetLeftMargin(), 0.67 - gPad->GetTopMargin(), false, kBlack, 0.04));
 #ifdef fit2
         obj_list->AddLast(drawText(Form("h_{+}/h_{-} = %.8f",hratio), 0.90 - gPad->GetRightMargin(), 0.81 - gPad->GetTopMargin(), true, kBlack, 0.04));
+#endif
+        
+#else
+        
 #endif
         
         
@@ -811,6 +919,7 @@ void analyze_third_derivative() {
         hist_indexed_Vpeak->SetBinContent(i_IV, gReader->GetIV()->at(i_tray)->IV_Vpeak_25C->at(i_IV - 1));
         hist_indexed_3derV->SetBinContent(i_IV, parm_V[i_IV - 1] + tcorr_add);
         hist_indexed_3derH->SetBinContent(i_IV, parm_V[i_IV - 1] + tcorr_add - parm_h[i_IV - 1]);
+        
         
         corrdata_IV.push_back(gReader->GetIV()->at(i_tray)->IV_Vpeak_25C->at(i_IV - 1));
       }// End of IV tabulating
@@ -1158,7 +1267,26 @@ void analyze_third_derivative() {
   gCanvas_solo->SaveAs(Form("../plots/3rdder/3rdder_turnon_residuals_%s.pdf",
                             string_tempcorr_short[flag_run_at_25_celcius]));
   
-  std::cout << "Skewness of main dist :: \033[31m" << hist_residuals_3derV[1]->GetSkewness() << "\033[39m" << std::endl;
+  
+  // Report on systematic errors
+  std::cout << "\n\nResults for:" << std::endl;
+  std::cout << "  -> Gauss fit range : +/-" << nbin_fit_range_gauss * 20 << "mV" << std::endl;
+  std::cout << "  -> SG filter order : " << SG_poly_order << std::endl;
+  std::cout << "  -> SG filter window : " << 2 * SG_window_oneside + 1 << std::endl;
+  std::cout << "  -> # Smooths : " << nsmooths << std::endl;
+  std::cout << "  -> Temp coeff : " << tempcoeff  << " mV / oC" << std::endl;
+  
+  std::cout << "Mean of main dist :: \033[31m" << hist_residuals_3derV[1]->GetMean() << "\033[39m";
+  std::cout << " (error against " << nominal_moments[0] << " = \033[32m";
+  std::cout << std::fabs(hist_residuals_3derV[1]->GetMean() - nominal_moments[0]) << "\033[39m)." << std::endl;
+  
+  std::cout << "StdDev of main dist :: \033[31m" << hist_residuals_3derV[1]->GetStdDev() << "\033[39m";
+  std::cout << " (error against " << nominal_moments[1] << " = \033[32m";
+  std::cout << std::fabs(hist_residuals_3derV[1]->GetStdDev() - nominal_moments[1]) << "\033[39m)." << std::endl;
+  
+  std::cout << "Skewness of main dist :: \033[31m" << hist_residuals_3derV[1]->GetSkewness() << "\033[39m";
+  std::cout << " (error against " << nominal_moments[2] << " = \033[32m";
+  std::cout << std::fabs(hist_residuals_3derV[1]->GetSkewness() - nominal_moments[2]) << "\033[39m)." << std::endl;
   
   // h+/h- ratio histograms
   gCanvas_solo->cd();
@@ -1168,12 +1296,14 @@ void analyze_third_derivative() {
   hist_hratio_failed[0]->Draw("hist same");
   hist_hratio_failed[1]->Draw("hist same");
   
+  drawText(Form("Cassette #mu = %.4f, #sigma = %.4f", hist_hratio[0]->GetMean(), hist_hratio[0]->GetStdDev()), 0.15, 0.95);
+  drawText(Form("Robot #mu = %.4f, #sigma = %.4f", hist_hratio[1]->GetMean(), hist_hratio[1]->GetStdDev()), 0.15, 0.90);
+  
   leg->AddEntry(hist_hratio_failed[0], "Cassette (Failed)", "f");
   leg->AddEntry(hist_hratio_failed[1], "Robot (Failed)", "f");
   leg->Draw();
   
-  gCanvas_solo->SaveAs(Form("../plots/3rdder/3rdder_hist_hratio_%s_%s.pdf",
-                            string_tempcorr_short[flag_run_at_25_celcius],
+  gCanvas_solo->SaveAs(Form("../plots/3rdder/3rdder_hist_hratio_%s.pdf",
                             string_tempcorr_short[flag_run_at_25_celcius]));
   
   delete gCanvas_solo;
