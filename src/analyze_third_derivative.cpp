@@ -22,6 +22,7 @@
 #include "lib_debrecen_IV/IVBinaryFile.h"
 #include "SiPMDataReader.hpp"
 #include "sipm_analysis_helper.hpp"
+#include "../utils/stylePrakhar.h"
 
 //#define finalplot
 
@@ -52,11 +53,12 @@ const int nsmooths = 3;
 
 // Controlls for gaussian fit in fixpeak mode
 int nbin_fit_range_gauss = 3;
+int nskip = 1; // number of data points to skip in the initial part of the IV curve.
 
 
 // For computing systematic errors
 double nominal_moments[3] = {
-  0.710034, 0.021721, -0.321198
+  0.709543, 0.0212516, -0.380818
 };
 
 // Debug flag
@@ -80,6 +82,7 @@ double* performListConvolution(double* listA, int sizeA,
 
 //========================================================================== Macro Main
 void analyze_third_derivative() {
+//  setPrakharStyle();
   
   // ----------------------------------------------------------------- Canvas setup
   
@@ -345,11 +348,11 @@ void analyze_third_derivative() {
       
       
       // Load in the values to the array
-      uint32_t n_points = reader->NFineMeasurements();
-      double* array_I = reader->FineCurrent();
+      uint32_t n_points = reader->NFineMeasurements() - nskip * is_robot;
+      double* array_I = reader->FineCurrent() + nskip;
       double* array_V;
-      if (use_DMM_over_SMU) array_V = reader->FineVoltage();
-      else                  array_V = reader->FineVoltageSMU();
+      if (use_DMM_over_SMU) array_V = reader->FineVoltage() + nskip;
+      else                  array_V = reader->FineVoltageSMU() + nskip;
       
       
       // Debug print
@@ -657,20 +660,32 @@ void analyze_third_derivative() {
         TGraph* graphIVdata = new TGraph(n_points, array_V, array_I);
         graphIVdata->SetName(Form("graphIV_%s_%s_%i_%i",trayno,voltage_type_str[use_DMM_over_SMU],row_index,col_index));
         graphIVdata->SetTitle(Form(";%s Voltage [V];SiPM Current [A]",voltage_type_str[use_DMM_over_SMU]));
+#ifdef finalplot
+        graphIVdata->SetLineColor(kBlue);
+        graphIVdata->SetMarkerColor(kBlack);
+        graphIVdata->SetMarkerStyle(6);
+        graphIVdata->GetYaxis()->SetRangeUser(array_I[0]/3.0, array_I[n_points - 1]*2.5);
+        graphIVdata->Draw("apcg");
+        graphIVdata->GetXaxis()->SetTitleSize(0.05);
+        graphIVdata->GetXaxis()->SetTitleOffset(0.9);
+        graphIVdata->GetYaxis()->SetTitleSize(0.05);
+        graphIVdata->GetYaxis()->SetTitleOffset(1.1);
+        graphIVdata->GetXaxis()->SetLabelSize(0.05);
+        graphIVdata->GetYaxis()->SetLabelSize(0.05);
+#else // non-final plot mode
         graphIVdata->SetLineColor(kBlue);
         graphIVdata->SetMarkerColor(kBlack);
         graphIVdata->SetMarkerStyle(6);
         graphIVdata->GetYaxis()->SetRangeUser(array_I[0]/2.0, array_I[n_points - 1]*1.5);
         graphIVdata->Draw("apcg");
+#endif
         obj_list->AddLast(graphIVdata);
         
         // Draw the third derivative estimate and corresponding fit
         gCanvas_double->cd(2);
         double rangemult = 2 - is_robot;
         graph3der->SetName(Form("graph3der_%s_%s_%i_%i",trayno,voltage_type_str[use_DMM_over_SMU],row_index,col_index));
-        graph3der->SetTitle(Form(";%s Voltage [V];3^{rd} Derivative d^{3}I/dV^{3} [A / V^{3}]",voltage_type_str[use_DMM_over_SMU]));
-        
-        
+        graph3der->SetTitle(Form(";%s Voltage [V];d^{3}I/dV^{3} [A / V^{3}]",voltage_type_str[use_DMM_over_SMU]));
 #ifdef finalplot
         graph3der->GetYaxis()->SetRangeUser(-55e-9 / diff_cubed * rangemult, 5.5e-8 / diff_cubed * rangemult);
         graph3der->SetLineColor(plot_colors_finalmode[0]);
@@ -713,7 +728,7 @@ void analyze_third_derivative() {
         func_form->SetLineColorAlpha(plot_colors_finalmode[4], 1.0);
         func_form->SetLineWidth(2);
         func_form->Draw("same");
-#else
+#else // non-final plot mode
         graph3der->GetYaxis()->SetRangeUser(-60e-9 / diff_cubed * rangemult, 9e-8 / diff_cubed * rangemult);
         graph3der->SetLineColor(kBlack);
         graph3der->SetMarkerColor(kBlack);
@@ -827,7 +842,7 @@ void analyze_third_derivative() {
 #endif
         
 #else
-        
+        // no labels for final plot version
 #endif
         
         
@@ -1291,10 +1306,10 @@ void analyze_third_derivative() {
   // h+/h- ratio histograms
   gCanvas_solo->cd();
   gPad->SetLogy();
-  hist_hratio[0]->Draw("hist");
-  hist_hratio[1]->Draw("hist same");
-  hist_hratio_failed[0]->Draw("hist same");
+  hist_hratio[1]->Draw("hist");
+  hist_hratio[0]->Draw("hist same");
   hist_hratio_failed[1]->Draw("hist same");
+  hist_hratio_failed[0]->Draw("hist same");
   
   drawText(Form("Cassette #mu = %.4f, #sigma = %.4f", hist_hratio[0]->GetMean(), hist_hratio[0]->GetStdDev()), 0.15, 0.95);
   drawText(Form("Robot #mu = %.4f, #sigma = %.4f", hist_hratio[1]->GetMean(), hist_hratio[1]->GetStdDev()), 0.15, 0.90);
@@ -1339,12 +1354,13 @@ void analyze_third_derivative() {
     int total_good_SiPMs = 0;
     outfile << "3rd derivative method data\nFITMODE :: ";
 #ifdef fit1
-    outfile << "chi2 fitting.\n\n";
+    outfile << "chi2 fitting.\n";
 #elifdef fit2
-    outfile << "peak fixing.\n\n";
+    outfile << "peak fixing.\n";
 #endif
+    outfile << "EXCLUDED EARLY IV POINTS :: " << nskip << std::endl;
     outfile << string_tempcorr[flag_run_at_25_celcius] << std::endl;
-    outfile << "SPS\t3D_V01\t3D_V10" << std::endl;
+    outfile << "SPS\t3D_V01\t3D_V10\n\n";
     for (int i = 0; i < corr_global_3derV[i_robot].size(); ++i) {
       if (corr_global_3derV[i_robot][i] < 0) continue;
       if (corr_global_SPS[i_robot][i] < 0) continue;

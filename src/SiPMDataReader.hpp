@@ -14,6 +14,19 @@
 // Reads only robot data when not flagged
 //#define readbothmodes
 
+
+// Activate a temperature dependence correction for the robot setup
+//#define Emily_T_corr
+double parm_fit_IV[2] = {
+  9.16539e-05,
+  5.57456e-05
+};
+
+double parm_fit_SPS[2] = {
+  -9.77426e-05,
+  5.11378e-05
+};
+
 #include "global_vars.hpp"
 
 // Compiler flag to read with modified SPS format
@@ -564,10 +577,14 @@ public:
         
         getline(linestream, entry, ' '); // 4: RAW_VPEAK[V]
         if (std::isnan(std::stof(entry))) continue; // nan handling in new output format
-        if (entry.size() < 20) IV_Vpeak_local->at(flattened_index) = std::stof(entry);
+        double extracorr = 0;
+#ifdef Emily_T_corr
+        extracorr = parm_fit_IV[0] + parm_fit_IV[1] * (flattened_index - 230);
+#endif
+        if (entry.size() < 20) IV_Vpeak_local->at(flattened_index) = std::stof(entry) - extracorr;
         
         getline(linestream, entry, ' '); // 5: VPEAK(25C)[V]
-        if (entry.size() < 20) IV_Vpeak_25C_local->at(flattened_index) = std::stof(entry);
+        if (entry.size() < 20) IV_Vpeak_25C_local->at(flattened_index) = std::stof(entry) - extracorr;
         
         getline(linestream, entry, ' '); // 6: IDARK(-3V)[nA]
         if (entry.size() < 20) Idark_3below_local->at(flattened_index) = std::stof(entry);
@@ -743,7 +760,11 @@ public:
         
         getline(linestream, entry, ' '); // 3: ROW_VBD[V] (AT MEASURED TEMPERATURE)
         if (std::isnan(std::stof(entry)) || std::stof(entry) < 10) continue; // Failed measurement, skip remaining data
-        SPS_Vbd_local->at(flattened_index) = std::stof(entry);
+        double extracorr = 0;
+#ifdef Emily_T_corr
+        extracorr = parm_fit_SPS[0] + parm_fit_SPS[1] * (flattened_index - 230);
+#endif
+        SPS_Vbd_local->at(flattened_index) = std::stof(entry) - extracorr;
         
         getline(linestream, entry, ' '); // 4: AVERAGE_TEMPERATURE[C]
         avg_temp_local->at(flattened_index) = std::stof(entry);
@@ -752,7 +773,7 @@ public:
         stdev_temp_local->at(flattened_index) = std::stof(entry);
         
         getline(linestream, entry, ' '); // 6: VBD(25C)[V]
-        SPS_Vbd_25C_local->at(flattened_index) = std::stof(entry);
+        SPS_Vbd_25C_local->at(flattened_index) = std::stof(entry) - extracorr;
         
         getline(linestream, entry, ' '); // 7: VBD_UNCERAINITY[V] (MONTE CARLO ERROR ESTIMATION PROCEDURE)
         SPS_Vbd_unc_local->at(flattened_index) = std::stof(entry);

@@ -144,6 +144,8 @@ int countValidSiPMsBatch(std::string batch_label) {
 }// End of sipm_analysis_helper::countValidSiPMs
 
 
+#define rejectfailures
+
 // Compute the average V_peak (IV curve) for a single tray in gReader
 // The IV data must be set by reading in a file to the SiPMDataReader class.
 //
@@ -155,7 +157,7 @@ int countValidSiPMsBatch(std::string batch_label) {
 // Use input tray index -1 to average ALL available data.
 int countOutliersVpeak(int tray_index, bool flag_run_at_25_celcius, float extra_tolerance) {
   if (tray_index < -1 || tray_index >= gReader->GetIV()->size()) {
-    std::cerr << "Warning in <sipm_analysis_helper::countOutliersVpeak>: Invalid index given. Default input -1 (all data) will be used" << std::endl;
+//    std::cerr << "Warning in <sipm_analysis_helper::countOutliersVpeak>: Invalid index given. Default input -1 (all data) will be used" << std::endl;
     tray_index = -1;
   }
   
@@ -186,12 +188,18 @@ int countOutliersVpeak(int tray_index, bool flag_run_at_25_celcius, float extra_
   if (flag_run_at_25_celcius) {// Extrapolated to 25 degrees Celcius
     for (std::vector<float>::iterator it = tray_to_analyze->IV_Vpeak_25C->begin();
          it != tray_to_analyze->IV_Vpeak_25C->end(); ++it) {
+#ifdef rejectfailures
+      if (*it <= 0) continue;
+#endif
       
       if (std::fabs(*it - V_avg) >= V_outlier) ++count_outliers;
     }// End of loop over 25C-corrected IV data
   } else {// At recoreded temperature
     for (std::vector<float>::iterator it = tray_to_analyze->IV_Vpeak->begin();
          it != tray_to_analyze->IV_Vpeak->end(); ++it) {
+#ifdef rejectfailures
+      if (*it <= 0) continue;
+#endif
       
       if (std::fabs(*it - V_avg) >= V_outlier) ++count_outliers;
     }// End of loop over raw IV data
