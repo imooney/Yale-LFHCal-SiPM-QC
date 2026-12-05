@@ -12,7 +12,7 @@
 
 // Flag to read both cassette and robot data
 // Reads only robot data when not flagged
-//#define readbothmodes
+#define readbothmodes
 
 
 // Activate a temperature dependence correction for the robot setup

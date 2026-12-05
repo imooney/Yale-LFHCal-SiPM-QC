@@ -26,6 +26,9 @@ bool reproducibility_skip_SPS = false;
 const char string_tempcorr[2][50] = {"#color[2]{#bf{NOT}} Temperature corrected to 25C","Temperature corrected to 25C"};
 const char string_tempcorr_short[2][10] = {"","_25C"};
 
+double voltplot_limits_static[2] = {36.95, 39.3};
+const char string_testmode[2][10] = {"cass","robot"};
+
 
 // Global plot objects
 TCanvas* gCanvas_solo;
@@ -85,6 +88,9 @@ void makeOperatingVoltageScan();
 // Surface Imperfections
 void makeSurfaceImperfectionCorrelation();
 
+// Additional direct comparisons
+void makeIndexOverlay(std::vector<int>& trays_to_overlay);
+
 //========================================================================== Macro Main
 
 // Main macro method: generate SiPM data
@@ -104,6 +110,8 @@ void systematic_analysis_summary() {
   gCanvas_surfacecorr = new TCanvas();
   
   // *-- Analysis tasks: Reproducibility
+  
+  
   
   // Read IV and SPS data for reproducibility tests
   reader->SetSubDirectory("cassetterep"); // Full repeated cassette measurement dataset
@@ -196,6 +204,7 @@ void systematic_analysis_summary() {
   // (to search for a potential temperature gradient in the test box)
   makeTemperatureGradientHist();
   
+  
   // *-- Analysis tasks: Surface Imperfection study
   // Do SiPMs with obstructed surfaces behave more poorly?
   global_flag_run_at_25_celcius = true;
@@ -222,6 +231,24 @@ void systematic_analysis_summary() {
   // TODO Fix needing both IV and SPS always
   // TODO Make it so that comments to pass in an empty file string to the reader
   // Currently hobbles over the finish line but needs some cleaning...
+  
+  
+  
+  // *-- Analysis tasks: temperature gradient over measurement time in robot dark box
+  // Does the deviation tend to increase over time? What happens when we change the
+  // position of the cooling fan inside the dark box?
+  std::cout << "\033[37mRunning temp gradient comparison\033[39m" << std::endl;
+  global_flag_run_at_25_celcius = false;
+  reader->SetFlatTrayString(); // return to requiring "-results" for normal data
+  reader->SetSubDirectory("tempcheck");
+  reader->ReadFile("../data/syst_traylist_tempcheck.txt"); // read in only real test results
+  reader->ReadDataIV();
+  reader->ReadDataSPS();
+  
+  std::vector<int> trays_to_overlay;
+  trays_to_overlay.push_back(0);
+  trays_to_overlay.push_back(1);
+  makeIndexOverlay(trays_to_overlay);
   
 }// End of systematic_analysis_summary::main
 
@@ -2425,3 +2452,254 @@ void makeSurfaceImperfectionCorrelation() {
   
 }// End of systematic_analysis_summary::makeSurfaceImperfectionCorrelation
 
+
+//#define usediff
+
+
+// Construct a scatter plot of V_peak and V_bd vs SiPM index for each SiPM tray
+// This enables one to clearly see systematic trends/compare outliers over testing time
+//
+// Multiple trays are overlaid to compare
+void makeIndexOverlay(std::vector<int>& trays_to_overlay) {
+  
+  // Set up canvas
+  gCanvas_solo->Clear();
+  gCanvas_solo->SetCanvasSize(1500, 600);
+  gCanvas_solo->cd();
+  gPad->SetTicks(1,1);
+  gPad->SetRightMargin(0.02);
+  gPad->SetLeftMargin(0.06);
+  gPad->SetTopMargin(0.11);
+  
+  const int ntotal_trays = trays_to_overlay.size();
+  TH1F* hist_indexed_Vpeak[ntotal_trays];
+  TH1F* hist_indexed_Vbreakdown[ntotal_trays];
+  
+  TLegend* vbd_legend;
+  float leg_extra_space = 0;
+  
+  // Iterate over all available data
+  for (int i_overlay = 0; i_overlay < trays_to_overlay.size(); ++i_overlay) {
+    int i_tray = trays_to_overlay[i_overlay];
+    if (i_tray >= gReader->GetTrayStrings()->size() || i_tray >= gReader->GetTrayStrings()->size()) continue;
+    
+    int IV_size = gReader->GetIV()->at(i_tray)->IV_Vpeak->size();
+    int SPS_size = gReader->GetSPS()->at(i_tray)->SPS_Vbd->size();
+    if (IV_size != SPS_size) {
+      std::cout << "Warning in <systematic_analysis_summary::makeIndexOverlay>: SPS and IV arrays for tray ";
+      std::cout << gReader->GetTrayStrings()->at(i_tray) << " are of unequal size!" << std::endl;
+      std::cout << "All data will be plotted and indices will be assumed regularly correlated, take caution that this is handled correctly." << std::endl;
+    }
+    
+    // Make histograms
+    hist_indexed_Vpeak[i_overlay] = new TH1F(Form("hist_indexed_Vpeak_%s",gReader->GetTrayStrings()->at(i_tray).c_str()),
+                                             ";SiPM index [flattened];V_{br} [V]",
+                                             IV_size, 0, IV_size);
+    hist_indexed_Vbreakdown[i_overlay] = new TH1F(Form("hist_indexed_Vbreakdown_%s",gReader->GetTrayStrings()->at(i_tray).c_str()),
+                                                  ";SiPM index [flattened];V_{br} [V]",
+                                                  SPS_size, 0, SPS_size);
+    
+#ifdef usediff
+    // Append all data
+    if (global_flag_run_at_25_celcius) {
+      for (int i_IV = 1; i_IV <= IV_size; ++i_IV) {
+        hist_indexed_Vpeak[i_overlay]->SetBinContent(i_IV, gReader->GetIV()->at(i_tray)->IV_Vpeak_25C->at(i_IV - 1) -
+                                                     gReader->GetIV()->at(0)->IV_Vpeak_25C->at(i_IV - 1));
+      }
+      for (int i_SPS = 1; i_SPS <= SPS_size; ++i_SPS) {
+        hist_indexed_Vbreakdown[i_overlay]->SetBinContent(i_SPS, gReader->GetSPS()->at(i_tray)->SPS_Vbd_25C->at(i_SPS - 1) -
+                                                          gReader->GetSPS()->at(0)->SPS_Vbd_25C->at(i_SPS - 1));
+      }
+    } else {
+      for (int i_IV = 1; i_IV <= IV_size; ++i_IV) {
+        hist_indexed_Vpeak[i_overlay]->SetBinContent(i_IV, gReader->GetIV()->at(i_tray)->IV_Vpeak->at(i_IV - 1) -
+                                                     gReader->GetIV()->at(0)->IV_Vpeak->at(i_IV - 1));
+      }
+      for (int i_SPS = 1; i_SPS <= SPS_size; ++i_SPS) {
+        hist_indexed_Vbreakdown[i_overlay]->SetBinContent(i_SPS, gReader->GetSPS()->at(i_tray)->SPS_Vbd->at(i_SPS - 1) -
+                                                          gReader->GetSPS()->at(0)->SPS_Vbd->at(i_SPS - 1));
+      }
+    }
+#else
+    // Append all data
+    if (global_flag_run_at_25_celcius) {
+      for (int i_IV = 1; i_IV <= IV_size; ++i_IV) {
+        hist_indexed_Vpeak[i_overlay]->SetBinContent(i_IV, gReader->GetIV()->at(i_tray)->IV_Vpeak_25C->at(i_IV - 1));
+      }
+      for (int i_SPS = 1; i_SPS <= SPS_size; ++i_SPS) {
+        hist_indexed_Vbreakdown[i_overlay]->SetBinContent(i_SPS, gReader->GetSPS()->at(i_tray)->SPS_Vbd_25C->at(i_SPS - 1));
+      }
+    } else {
+      for (int i_IV = 1; i_IV <= IV_size; ++i_IV) {
+        hist_indexed_Vpeak[i_overlay]->SetBinContent(i_IV, gReader->GetIV()->at(i_tray)->IV_Vpeak->at(i_IV - 1));
+      }
+      for (int i_SPS = 1; i_SPS <= SPS_size; ++i_SPS) {
+        hist_indexed_Vbreakdown[i_overlay]->SetBinContent(i_SPS, gReader->GetSPS()->at(i_tray)->SPS_Vbd->at(i_SPS - 1));
+      }
+    }
+#endif
+    
+    
+    // Plot settings for first tray
+    if (i_overlay == 0) {
+      // Gather average V_bd for the tray
+      double avg_voltages[2];
+      if (flag_use_all_trays_for_averages) {
+        avg_voltages[0] = getAvgVpeakAllTrays(global_flag_run_at_25_celcius); //IV
+        avg_voltages[1] = getAvgVbreakdownAllTrays(global_flag_run_at_25_celcius); //SPS
+      } else {
+        avg_voltages[0] = getAvgVpeak(i_tray, global_flag_run_at_25_celcius); //IV
+        avg_voltages[1] = getAvgVbreakdown(i_tray, global_flag_run_at_25_celcius); //SPS
+      }
+      
+#ifdef usediff
+      // Set plot range--dynamically based on the results of the testing
+      double aspect_separation = (avg_voltages[0] - avg_voltages[1])/0.55;
+      double voltplot_limits[2] = {
+        -0.03,
+        0.10
+      };
+#else
+      // Set plot range--dynamically based on the results of the testing
+      double aspect_separation = (avg_voltages[0] - avg_voltages[1])/0.55;
+      double voltplot_limits[2] = {
+        avg_voltages[1] - 0.2 *aspect_separation,
+        avg_voltages[0] + 0.25*aspect_separation
+      };
+      //Debug
+      //    std::cout << "Average Vbr :: IV = " << avg_voltages[0] << ", SPS = " << avg_voltages[1] << "]." << std::endl;
+      //    std::cout << "Voltplot limits :: [" << voltplot_limits[0] << ',' << voltplot_limits[1] << "]." << std::endl;
+      
+      if (voltplot_limits[1] - voltplot_limits[0] < 0.25) {
+        voltplot_limits[0] = voltplot_limits_static[0];
+        voltplot_limits[1] = voltplot_limits_static[1];
+      }
+#endif
+      
+      
+      // *-- plot histograms to represent the indexed SiPM test results
+      
+      // Set up the canvas/draw established hists
+      gCanvas_solo->cd();
+      hist_indexed_Vpeak[i_overlay]->GetYaxis()->SetRangeUser(voltplot_limits[0], voltplot_limits[1]); // This line to comment out when swapping to temperature
+      hist_indexed_Vpeak[i_overlay]->GetYaxis()->SetTitleOffset(0.85);
+      hist_indexed_Vpeak[i_overlay]->SetMarkerColor(plot_colors[0]);
+      hist_indexed_Vpeak[i_overlay]->SetMarkerStyle(20);
+      hist_indexed_Vpeak[i_overlay]->Draw("hist p");
+      
+      hist_indexed_Vbreakdown[i_overlay]->SetMarkerColor(plot_colors[1]);
+      hist_indexed_Vbreakdown[i_overlay]->SetMarkerStyle(21);
+      
+      // Draw reference averaged +/- 50 MV lines
+      TLine* avg_line = new TLine();
+      
+      // Average line: V_peak (IV)
+      avg_line->SetLineColor(kBlack);
+      avg_line->DrawLine(0, avg_voltages[0], IV_size, avg_voltages[0]);
+      avg_line->SetLineColor(kGray+2);
+      avg_line->SetLineStyle(7);
+      avg_line->DrawLine(0, avg_voltages[0]+0.05, IV_size, avg_voltages[0]+0.05);
+      avg_line->DrawLine(0, avg_voltages[0]-0.05, IV_size, avg_voltages[0]-0.05);
+      
+      // Average line: V_breakdown (SPS)
+      avg_line->SetLineStyle(1);
+      avg_line->SetLineColor(kBlack);
+      avg_line->DrawLine(0, avg_voltages[1], IV_size, avg_voltages[1]);
+      avg_line->SetLineColor(kGray+2);
+      avg_line->SetLineStyle(7);
+      avg_line->DrawLine(0, avg_voltages[1]+0.05, IV_size, avg_voltages[1]+0.05);
+      avg_line->DrawLine(0, avg_voltages[1]-0.05, IV_size, avg_voltages[1]-0.05);
+      
+      // Cassette test lines
+      if (gReader->GetTrayModes()->at(i_tray) == 0) {
+        TLine* cassette_line = new TLine();
+        cassette_line->SetLineColor(kGray+1);
+        cassette_line->SetLineStyle(6);
+        for (int i = 1; i <= 14; ++i) cassette_line->DrawLine(32*i, voltplot_limits[0], 32*i, voltplot_limits[1]);
+      }
+      
+      // assure points sit on top of lines
+      hist_indexed_Vpeak[i_overlay]->Draw("hist p same");
+      hist_indexed_Vbreakdown[i_overlay]->Draw("hist p same");
+      
+      // Legend for labeling the two V_breakdown measurement types
+      if (global_flag_run_at_25_celcius) leg_extra_space = 0.04;
+      vbd_legend = new TLegend(0.635, 0.36 + leg_extra_space, 0.90, 0.51 + leg_extra_space);
+      vbd_legend->SetLineWidth(0);
+      vbd_legend->AddEntry(hist_indexed_Vpeak[i_overlay], 
+                           Form("%s IV",gReader->GetTrayStrings()->at(i_tray).c_str()), "p");
+      vbd_legend->AddEntry(hist_indexed_Vbreakdown[i_overlay], 
+                           Form("%s PS",gReader->GetTrayStrings()->at(i_tray).c_str()), "p");
+    } else {
+      // append additional plots
+      hist_indexed_Vpeak[i_overlay]->SetMarkerColor(kBlue + 1 + i_overlay);
+      hist_indexed_Vpeak[i_overlay]->SetMarkerStyle(35 + i_overlay);
+      hist_indexed_Vpeak[i_overlay]->Draw("hist p same");
+      vbd_legend->AddEntry(hist_indexed_Vpeak[i_overlay],
+                           Form("%s IV",gReader->GetTrayStrings()->at(i_tray).c_str()), "p");
+      
+      hist_indexed_Vbreakdown[i_overlay]->SetMarkerColor(kRed + 1 + i_overlay);
+      hist_indexed_Vbreakdown[i_overlay]->SetMarkerStyle(42 + i_overlay);
+      hist_indexed_Vbreakdown[i_overlay]->Draw("hist p same");
+      
+      vbd_legend->AddEntry(hist_indexed_Vbreakdown[i_overlay], 
+                           Form("%s PS",gReader->GetTrayStrings()->at(i_tray).c_str()), "p");
+    }// End of plotting
+  }// End of tray loop
+  
+  
+  
+  
+  // Legend for the lines marking tray average, test sets
+  
+  if (gReader->GetTrayModes()->at(trays_to_overlay[0]) == 0) {
+    TLegend* line_legend = new TLegend(0.15, 0.315 + leg_extra_space, 0.45, 0.55 + leg_extra_space);
+    line_legend->SetLineWidth(0);
+    
+    TLine* avg_line = new TLine();
+    TLine* avg_line_band = new TLine();
+    avg_line->SetLineColor(kGray+2);
+    avg_line->SetLineStyle(7);
+    TLine* cassette_line = new TLine();
+    cassette_line->SetLineColor(kGray+1);
+    cassette_line->SetLineStyle(6);
+    
+    
+    if (flag_use_all_trays_for_averages) line_legend->AddEntry(avg_line, "Average over all trays", "l");
+    else                                 line_legend->AddEntry(avg_line, "Average over tray", "l");
+    line_legend->AddEntry(avg_line_band, "Average #pm 50mV", "l");
+    line_legend->AddEntry(cassette_line, "Test Runs (32 SiPM per test)", "l");
+    line_legend->Draw();
+  }
+  
+  // draw main legend
+  vbd_legend->Draw();
+  
+  // Draw some text giving info on the setup
+  drawText("#bf{Debrecen} SiPM Test Setup @ #bf{Yale}", 0.06, 0.91, false, kBlack, 0.045);
+  drawText("#bf{ePIC} Test Stand", 0.06, 0.955, false, kBlack, 0.045);
+  drawText(Form("Hamamatsu #bf{%s}", Hamamatsu_SiPM_Code), 0.98, 0.95, true, kBlack, 0.05);
+  drawText(Form("%s", string_tempcorr[global_flag_run_at_25_celcius]), 0.98, 0.905, true, kBlack, 0.04);
+  
+  
+  for (int i_overlay = 0; i_overlay < trays_to_overlay.size(); ++i_overlay) {
+    int i_tray = trays_to_overlay[i_overlay];
+    if (i_tray >= gReader->GetTrayStrings()->size() || i_tray >= gReader->GetTrayStrings()->size()) continue;
+    
+    std::cout << "Average V_bd IV (25C) for tray " << gReader->GetTrayStrings()->at(i_tray) << " \t:: " << getAvgVpeak(i_tray, true);
+    std::cout << " (" << t_mgn << countOutliersVpeak(i_tray, true) << t_def << " Outliers beyond tray avg +/-" << declare_Vbd_outlier_range << "V)" << std::endl;
+    
+    std::cout << "Average V_bd SPS (25C) for tray " << gReader->GetTrayStrings()->at(i_tray) << " \t:: " << getAvgVbreakdown(i_tray, true);
+    std::cout << " (" << t_mgn << countOutliersVbreakdown(i_tray, true) << t_def << " Outliers beyond tray avg +/-" << declare_Vbd_outlier_range << "V)" << std::endl;
+  }
+  
+  
+  //save histograms
+  gCanvas_solo->SaveAs(Form("../plots/systematic_plots/tempcheck%s/%s_%s_indexed_comp%lu_Vbd%s.pdf",
+                            string_tempcorr_short[global_flag_run_at_25_celcius],
+                            gReader->GetTrayStrings()->at(trays_to_overlay[0]).c_str(),
+                            string_testmode[gReader->GetTrayModes()->at(trays_to_overlay[0])],
+                            trays_to_overlay.size(),
+                            string_tempcorr_short[global_flag_run_at_25_celcius]));
+  return;
+}// End of sipm_batch_summary_sheet::makeIndexSeries

@@ -249,12 +249,18 @@ int countOutliersVbreakdown(int tray_index, bool flag_run_at_25_celcius, float e
   if (flag_run_at_25_celcius) {// Extrapolated to 25 degrees Celcius
     for (std::vector<float>::iterator it = tray_to_analyze->SPS_Vbd_25C->begin();
          it != tray_to_analyze->SPS_Vbd_25C->end(); ++it) {
+#ifdef rejectfailures
+      if (*it <= 0) continue;
+#endif
       
       if (std::fabs(*it - V_avg) >= V_outlier) ++count_outliers;
     }// End of loop over 25C-corrected SPS data
   } else {// At recoreded temperature
     for (std::vector<float>::iterator it = tray_to_analyze->SPS_Vbd->begin();
          it != tray_to_analyze->SPS_Vbd->end(); ++it) {
+#ifdef rejectfailures
+      if (*it <= 0) continue;
+#endif
       
       if (std::fabs(*it - V_avg) >= V_outlier) ++count_outliers;
     }// End of loop over raw SPS data

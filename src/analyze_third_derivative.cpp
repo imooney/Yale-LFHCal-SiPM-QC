@@ -84,6 +84,10 @@ double* performListConvolution(double* listA, int sizeA,
 void analyze_third_derivative() {
 //  setPrakharStyle();
   
+#ifdef finalplot
+  _make_solo_plots = true;
+#endif
+  
   // ----------------------------------------------------------------- Canvas setup
   
   // Initialize canvases
@@ -857,6 +861,82 @@ void analyze_third_derivative() {
                                     col_index,
                                     string_tempcorr_short[flag_run_at_25_celcius]));
       }// End of plotting
+      
+      
+      
+      
+      
+      // Write out a text file with some data for Michael's combined plot
+#ifdef finalplot
+      // should only run for SiPM (3,0) of tray 251113-2101, the sample SiPM Michael chose
+      if (i_SiPM == 69) {
+        char outfile_name[150];
+        snprintf(outfile_name, 150,"%s/%s_%ismooth/IV_%s_3rdder_%s_%i_%i_%s_data.txt",
+                 outdir,
+                 string_robotmode[is_robot],
+                 nsmooths,
+                 voltage_type_str[use_DMM_over_SMU],
+                 trayno,
+                 row_index,
+                 col_index,
+                 string_tempcorr_short[flag_run_at_25_celcius]);
+        std::ofstream outfile(outfile_name);
+        
+        // Information on the settings
+        outfile << "3rd derivative data for tray #" << trayno;
+        outfile << ", SiPM (" << row_index << ',' << col_index << ") of (19,22)." << std::endl;
+        if (is_robot) outfile << "Data was recorded with ROBOT test stand." << std::endl;
+        else          outfile << "Data was recorded with CASSETTE test stand." << std::endl;
+        outfile << "IV curve settings :: " << std::endl;
+        outfile << " -> initial data skipped \t= " << nskip << std::endl;
+        if (use_DMM_over_SMU) outfile << " -> Data using \t\t\tDMM" << std::endl;
+        else                  outfile << " -> Data using \t\t\tSMU" << std::endl;
+        outfile << "SG Filter settings :: " << std::endl;
+        outfile << " -> poly order \t\t\t= " << SG_poly_order << std::endl;
+        outfile << " -> window (2r + 1) \t\t= " << 2 * SG_window_oneside + 1 << std::endl;
+        outfile << " -> # smooths in final 3rd der \t= " << nsmooths << std::endl;
+        outfile << "Gauss fit settings :: " << std::endl;
+        outfile << " -> window (2r + 1) \t\t= " << 2 * nbin_fit_range_gauss + 1 << std::endl;
+        outfile << std::endl << std::endl;
+        
+        // Report on gauss parameters
+        outfile << "Obtained gauss peak fit parameters :: " << std::endl;
+        outfile << " -> A1   \t\t\t= " << peak_fit_gauss[0]->GetParameter(0) << std::endl;
+        outfile << " -> mu1  \t\t\t= " << peak_fit_gauss[0]->GetParameter(1) << std::endl;
+        outfile << " -> sig1 \t\t\t= " << peak_fit_gauss[0]->GetParameter(2) << std::endl;
+        outfile << " -> A2   \t\t\t= " << peak_fit_gauss[1]->GetParameter(0) << std::endl;
+        outfile << " -> mu2  \t\t\t= " << peak_fit_gauss[1]->GetParameter(1) << std::endl;
+        outfile << " -> sig2 \t\t\t= " << peak_fit_gauss[1]->GetParameter(2) << std::endl;
+        outfile << std::endl << std::endl;
+        
+        // Report on final fit parameters
+        outfile << "Obtained model fit parameters :: " << std::endl;
+//        outfile << " -> A \t\t\t\t= " << func_form->GetParameter(0) << std::endl;
+//        outfile << " -> V0\t\t\t\t= " << func_form->GetParameter(1) << std::endl;
+//        outfile << " -> sigma\t\t\t= " << func_form->GetParameter(2) << std::endl;
+//        outfile << " -> h \t\t\t\t= " << func_form->GetParameter(3) << std::endl;
+        outfile << " -> A \t\t\t\t= " << parm_A[i_SiPM] << std::endl;
+        outfile << " -> V0\t\t\t\t= " << parm_V[i_SiPM] << std::endl;
+        outfile << " -> sigma\t\t\t= " << parm_s[i_SiPM] << std::endl;
+        outfile << " -> h \t\t\t\t= " << parm_h[i_SiPM] << std::endl;
+        outfile << std::endl << std::endl;
+        
+        
+        // Write data
+        outfile << "IV curve 3rd der + fit data points" << std::endl;
+        outfile << "-----------------------------------------" << std::endl;
+        outfile << "i\tV\td3I/dV3\t\tmodel fit" << std::endl;
+        outfile << "-----------------------------------------" << std::endl;
+        
+        for (int i = SG_window_oneside; i <= n_points - 2*SG_window_oneside; ++i) {
+          outfile << i + nskip << '\t';
+          outfile << *(array_V + i) << '\t';
+          outfile << *(sg_3der_result + i) << '\t';
+          outfile << func_form->Eval(*(array_V + i)) << std::endl;
+        }
+        
+      }// End of sample text file write
+#endif
       
       // Delete dynamically initialzied objects in this loop
       delete reader;
