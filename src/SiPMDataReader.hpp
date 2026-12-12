@@ -16,7 +16,7 @@
 
 
 // Activate a temperature dependence correction for the robot setup
-//#define Emily_T_corr
+#define Emily_T_corr
 double parm_fit_IV[2] = {
   9.16539e-05,
   5.57456e-05

@@ -96,6 +96,12 @@ void makeIndexOverlay(std::vector<int>& trays_to_overlay);
 // Main macro method: generate SiPM data
 void systematic_analysis_summary() {
   
+#ifndef readbothmodes
+  std::cout << "\033[31mError\033[39m :: SiPM data reader is currently defined to include only robot data." << std::endl;
+  std::cout << "Change flags and run again." << std::endl;
+  return;
+#endif
+  
   // *-- Analysis setup
   
   // Initialize SiPMDataReader
@@ -238,7 +244,7 @@ void systematic_analysis_summary() {
   // Does the deviation tend to increase over time? What happens when we change the
   // position of the cooling fan inside the dark box?
   std::cout << "\033[37mRunning temp gradient comparison\033[39m" << std::endl;
-  global_flag_run_at_25_celcius = false;
+  global_flag_run_at_25_celcius = true;
   reader->SetFlatTrayString(); // return to requiring "-results" for normal data
   reader->SetSubDirectory("tempcheck");
   reader->ReadFile("../data/syst_traylist_tempcheck.txt"); // read in only real test results
@@ -248,6 +254,8 @@ void systematic_analysis_summary() {
   std::vector<int> trays_to_overlay;
   trays_to_overlay.push_back(0);
   trays_to_overlay.push_back(1);
+  trays_to_overlay.push_back(2);
+  trays_to_overlay.push_back(3);
   makeIndexOverlay(trays_to_overlay);
   
 }// End of systematic_analysis_summary::main
@@ -2464,16 +2472,26 @@ void makeIndexOverlay(std::vector<int>& trays_to_overlay) {
   
   // Set up canvas
   gCanvas_solo->Clear();
-  gCanvas_solo->SetCanvasSize(1500, 600);
+  gCanvas_solo->SetCanvasSize(1500, 900);
   gCanvas_solo->cd();
   gPad->SetTicks(1,1);
   gPad->SetRightMargin(0.02);
   gPad->SetLeftMargin(0.06);
   gPad->SetTopMargin(0.11);
   
+  TPad* pads[3];
+  pads[0] = buildPad("pad1", 0, 0.50, 1, 1.00, 0.06, 0.02, 0.01, 0.13);
+  pads[1] = buildPad("pad2", 0, 0.30, 1, 0.50, 0.06, 0.02, 0.01, 0.01);
+  pads[2] = buildPad("pad3", 0, 0.00, 1, 0.30, 0.06, 0.02, 0.18, 0.01);
+  
   const int ntotal_trays = trays_to_overlay.size();
   TH1F* hist_indexed_Vpeak[ntotal_trays];
   TH1F* hist_indexed_Vbreakdown[ntotal_trays];
+  TH1F* ratio_indexed_Vpeak[ntotal_trays - 1];
+  TH1F* ratio_indexed_Vbreakdown[ntotal_trays - 1];
+  
+//  Int_t plot_colors[ntotal_trays];
+  
   
   TLegend* vbd_legend;
   float leg_extra_space = 0;
@@ -2493,12 +2511,20 @@ void makeIndexOverlay(std::vector<int>& trays_to_overlay) {
     
     // Make histograms
     hist_indexed_Vpeak[i_overlay] = new TH1F(Form("hist_indexed_Vpeak_%s",gReader->GetTrayStrings()->at(i_tray).c_str()),
-                                             ";SiPM index [flattened];V_{br} [V]",
+                                             ";SiPM index;V_{br} [V]",
                                              IV_size, 0, IV_size);
     hist_indexed_Vbreakdown[i_overlay] = new TH1F(Form("hist_indexed_Vbreakdown_%s",gReader->GetTrayStrings()->at(i_tray).c_str()),
-                                                  ";SiPM index [flattened];V_{br} [V]",
+                                                  ";SiPM index;V_{br} [V]",
                                                   SPS_size, 0, SPS_size);
     
+    if (i_overlay != 0) {
+      ratio_indexed_Vpeak[i_overlay - 1] = new TH1F(Form("ratio_indexed_Vpeak_%s",gReader->GetTrayStrings()->at(i_tray).c_str()),
+                                                    ";SiPM index;Ratio (IV)",
+                                                    460, 0, 460);
+      ratio_indexed_Vbreakdown[i_overlay - 1] = new TH1F(Form("ratio_indexed_Vbreakdown_%s",gReader->GetTrayStrings()->at(i_tray).c_str()),
+                                                         ";SiPM index;Ratio (SPS)",
+                                                         460, 0, 460);
+    }
 #ifdef usediff
     // Append all data
     if (global_flag_run_at_25_celcius) {
@@ -2538,6 +2564,20 @@ void makeIndexOverlay(std::vector<int>& trays_to_overlay) {
       }
     }
 #endif
+    
+    
+    // Build ratio plots
+    if (i_overlay != 0) for (int i_SiPM = 0; i_SiPM < 460; ++i_SiPM) {
+      if (hist_indexed_Vpeak[0]->GetBinContent(i_SiPM) > 0 &&
+          hist_indexed_Vpeak[i_overlay]->GetBinContent(i_SiPM) > 0) {
+        ratio_indexed_Vpeak[i_overlay - 1]->SetBinContent(i_SiPM, (hist_indexed_Vpeak[i_overlay]->GetBinContent(i_SiPM) /
+                                                                   hist_indexed_Vpeak[0]->GetBinContent(i_SiPM) ) );
+      } if (hist_indexed_Vbreakdown[0]->GetBinContent(i_SiPM) > 0 && 
+            hist_indexed_Vbreakdown[i_overlay]->GetBinContent(i_SiPM) > 0) {
+        ratio_indexed_Vbreakdown[i_overlay - 1]->SetBinContent(i_SiPM, (hist_indexed_Vbreakdown[i_overlay]->GetBinContent(i_SiPM) /
+                                                                        hist_indexed_Vbreakdown[0]->GetBinContent(i_SiPM) ) );
+      }
+    }// End of ratio construction
     
     
     // Plot settings for first tray
@@ -2580,7 +2620,8 @@ void makeIndexOverlay(std::vector<int>& trays_to_overlay) {
       // *-- plot histograms to represent the indexed SiPM test results
       
       // Set up the canvas/draw established hists
-      gCanvas_solo->cd();
+      pads[0]->cd();
+      gPad->SetTicks(1,1);
       hist_indexed_Vpeak[i_overlay]->GetYaxis()->SetRangeUser(voltplot_limits[0], voltplot_limits[1]); // This line to comment out when swapping to temperature
       hist_indexed_Vpeak[i_overlay]->GetYaxis()->SetTitleOffset(0.85);
       hist_indexed_Vpeak[i_overlay]->SetMarkerColor(plot_colors[0]);
@@ -2610,13 +2651,13 @@ void makeIndexOverlay(std::vector<int>& trays_to_overlay) {
       avg_line->DrawLine(0, avg_voltages[1]+0.05, IV_size, avg_voltages[1]+0.05);
       avg_line->DrawLine(0, avg_voltages[1]-0.05, IV_size, avg_voltages[1]-0.05);
       
-      // Cassette test lines
-      if (gReader->GetTrayModes()->at(i_tray) == 0) {
-        TLine* cassette_line = new TLine();
-        cassette_line->SetLineColor(kGray+1);
-        cassette_line->SetLineStyle(6);
-        for (int i = 1; i <= 14; ++i) cassette_line->DrawLine(32*i, voltplot_limits[0], 32*i, voltplot_limits[1]);
-      }
+//      // Cassette test lines
+//      if (gReader->GetTrayModes()->at(i_tray) == 0) {
+//        TLine* cassette_line = new TLine();
+//        cassette_line->SetLineColor(kGray+1);
+//        cassette_line->SetLineStyle(6);
+//        for (int i = 1; i <= 14; ++i) cassette_line->DrawLine(32*i, voltplot_limits[0], 32*i, voltplot_limits[1]);
+//      }
       
       // assure points sit on top of lines
       hist_indexed_Vpeak[i_overlay]->Draw("hist p same");
@@ -2624,7 +2665,7 @@ void makeIndexOverlay(std::vector<int>& trays_to_overlay) {
       
       // Legend for labeling the two V_breakdown measurement types
       if (global_flag_run_at_25_celcius) leg_extra_space = 0.04;
-      vbd_legend = new TLegend(0.635, 0.36 + leg_extra_space, 0.90, 0.51 + leg_extra_space);
+      vbd_legend = new TLegend(0.635, 0.30 + leg_extra_space, 0.90, 0.51 + leg_extra_space);
       vbd_legend->SetLineWidth(0);
       vbd_legend->AddEntry(hist_indexed_Vpeak[i_overlay], 
                            Form("%s IV",gReader->GetTrayStrings()->at(i_tray).c_str()), "p");
@@ -2644,6 +2685,13 @@ void makeIndexOverlay(std::vector<int>& trays_to_overlay) {
       
       vbd_legend->AddEntry(hist_indexed_Vbreakdown[i_overlay], 
                            Form("%s PS",gReader->GetTrayStrings()->at(i_tray).c_str()), "p");
+      
+      // Style for ratio plots
+      ratio_indexed_Vpeak[i_overlay - 1]->SetMarkerColor(kBlue + 1 + i_overlay);
+      ratio_indexed_Vpeak[i_overlay - 1]->SetMarkerStyle(35 + i_overlay);
+      
+      ratio_indexed_Vbreakdown[i_overlay - 1]->SetMarkerColor(kRed + 1 + i_overlay);
+      ratio_indexed_Vbreakdown[i_overlay - 1]->SetMarkerStyle(42 + i_overlay);
     }// End of plotting
   }// End of tray loop
   
@@ -2653,7 +2701,7 @@ void makeIndexOverlay(std::vector<int>& trays_to_overlay) {
   // Legend for the lines marking tray average, test sets
   
   if (gReader->GetTrayModes()->at(trays_to_overlay[0]) == 0) {
-    TLegend* line_legend = new TLegend(0.15, 0.315 + leg_extra_space, 0.45, 0.55 + leg_extra_space);
+    TLegend* line_legend = new TLegend(0.15, 0.315 + leg_extra_space, 0.45, 0.45 + leg_extra_space);
     line_legend->SetLineWidth(0);
     
     TLine* avg_line = new TLine();
@@ -2668,7 +2716,7 @@ void makeIndexOverlay(std::vector<int>& trays_to_overlay) {
     if (flag_use_all_trays_for_averages) line_legend->AddEntry(avg_line, "Average over all trays", "l");
     else                                 line_legend->AddEntry(avg_line, "Average over tray", "l");
     line_legend->AddEntry(avg_line_band, "Average #pm 50mV", "l");
-    line_legend->AddEntry(cassette_line, "Test Runs (32 SiPM per test)", "l");
+//    line_legend->AddEntry(cassette_line, "Test Runs (32 SiPM per test)", "l");
     line_legend->Draw();
   }
   
@@ -2694,12 +2742,53 @@ void makeIndexOverlay(std::vector<int>& trays_to_overlay) {
   }
   
   
+  // *------ Ratio :: IV
+  
+  TLine* zeroline = new TLine();
+  zeroline->SetLineColor(kGray+1);
+  
+  pads[1]->cd();
+  gPad->SetTicks(1,1);
+  ratio_indexed_Vpeak[0]->GetXaxis()->SetTickLength(0.085);
+  ratio_indexed_Vpeak[0]->GetYaxis()->SetNdivisions(505);
+  ratio_indexed_Vpeak[0]->GetYaxis()->SetTitleSize(0.11);
+  ratio_indexed_Vpeak[0]->GetYaxis()->SetTitleOffset(0.25);
+  ratio_indexed_Vpeak[0]->GetYaxis()->SetLabelSize(0.09);
+  ratio_indexed_Vpeak[0]->GetYaxis()->SetRangeUser(0.999, 1.001);
+  ratio_indexed_Vpeak[0]->Draw("hist p");
+  zeroline->DrawLine(0, 1, 460, 1);
+  for (int i = 0; i < ntotal_trays - 1; ++i) {
+    ratio_indexed_Vpeak[i]->Draw("hist p same");
+  }
+  
+  // *------ Ratio :: SPS
+  
+  pads[2]->cd();
+  gPad->SetTicks(1,1);
+  ratio_indexed_Vbreakdown[0]->GetXaxis()->SetTickLength(0.05);
+  ratio_indexed_Vbreakdown[0]->GetXaxis()->SetTitleSize(0.065);
+  ratio_indexed_Vbreakdown[0]->GetXaxis()->SetTitleOffset(1.0);
+  ratio_indexed_Vbreakdown[0]->GetXaxis()->SetLabelSize(0.056);
+  ratio_indexed_Vbreakdown[0]->GetYaxis()->SetTitleSize(0.06);
+  ratio_indexed_Vbreakdown[0]->GetYaxis()->SetTitleOffset(0.4);
+  ratio_indexed_Vbreakdown[0]->GetYaxis()->SetLabelSize(0.052);
+  ratio_indexed_Vbreakdown[0]->GetYaxis()->SetNdivisions(505);
+  ratio_indexed_Vbreakdown[0]->GetYaxis()->SetRangeUser(0.998, 1.002);
+  ratio_indexed_Vbreakdown[0]->Draw("hist p");
+  zeroline->DrawLine(0, 1, 460, 1);
+  for (int i = 0; i < ntotal_trays - 1; ++i) {
+    ratio_indexed_Vbreakdown[i]->Draw("hist p same");
+  }
+  
+  
   //save histograms
-  gCanvas_solo->SaveAs(Form("../plots/systematic_plots/tempcheck%s/%s_%s_indexed_comp%lu_Vbd%s.pdf",
+  gCanvas_solo->SaveAs(Form("../plots/systematic_plots/tempcheck%s/%s_robot_indexed_comp%lu_Vbd%s.pdf",
                             string_tempcorr_short[global_flag_run_at_25_celcius],
                             gReader->GetTrayStrings()->at(trays_to_overlay[0]).c_str(),
-                            string_testmode[gReader->GetTrayModes()->at(trays_to_overlay[0])],
                             trays_to_overlay.size(),
                             string_tempcorr_short[global_flag_run_at_25_celcius]));
+  delete pads[0];
+  delete pads[1];
+  delete pads[2];
   return;
 }// End of sipm_batch_summary_sheet::makeIndexSeries
