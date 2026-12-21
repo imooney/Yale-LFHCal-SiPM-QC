@@ -6,8 +6,8 @@ import os
 # ------------------------------------------------------------------------------------------------------
 
 # Insert the folder with the trays
-folder_with_trays = "/Users/mekail/Documents/Wright Lab/Michael's Code/production/robot_production"
-
+folder_with_trays = '/Users/mekail/Documents/Wright Lab/Main Code/RepeatedTrays'
+#folder_with_trays = '/Users/mekail/Documents/Wright Lab/Main Code/Temp study/250911-1506'
 trays = [
     f for f in os.listdir(folder_with_trays)
     if os.path.isdir(os.path.join(folder_with_trays, f))
@@ -54,7 +54,7 @@ for tray in trays:
         y_intercept = float(parts[9]) # y-int for the gain line
         slope = float(parts[10]) # slope for the gain line
         sps_data[SIPMindex] = spsVBD1, spsVBD2, avg_temp, y_intercept, slope
-
+        
         # Sorts the dictionary in ascending sipm index
         sps_data = {k: sps_data[k] for k in sorted(sps_data)}
 
@@ -81,7 +81,7 @@ for tray in trays:
 
 """
 # This writes the SPS summary for one tray folder instead of an entire folder of trays
-tray_folder = "/Users/mekail/Documents/Wright Lab/Michael's Code/Trays/260212-1317"
+tray_folder = '/Users/mekail/Documents/Wright Lab/Main Code/Temp study/250911-1506/22C'
 
 # Debrecen Folder
 debrecen_folder = os.path.join(tray_folder, 'debrecen')
@@ -126,20 +126,21 @@ for line in lines:
 
 with open(SPS_output_file, 'w') as f:
 # Title
-f.write("=== Summary of SPS Results ===\n")
+    f.write("=== Summary of SPS Results ===\n")
 
-# Header
-f.write("\n[Header]\n")
-f.write(f"Tray ID: {Tray_ID}\n")
+    # Header
+    f.write("\n[Header]\n")
+    f.write(f"Tray ID: {Tray_ID}\n")
 
-# Breakdown Voltages from SPS 
-f.write("\n[Breakdown Voltage (V)]\n")
-f.write("Index \t Raw_VBD \t VBD @ 25°C \t Avg Temp °C\t y-int \t\t slope \n")
-f.write("-" * 80 + '\n')
+    # Breakdown Voltages from SPS 
+    f.write("\n[Breakdown Voltage (V)]\n")
+    f.write("Index \t Raw_VBD \t VBD @ 25°C \t Avg Temp °C\t y-int \t\t slope \n")
+    f.write("-" * 80 + '\n')
 
-for sipm_index, (vbd1, vbd2, avg_temp, slope, y_int) in sps_data.items():
-    # Using string formatting ensures columns stay perfectly aligned 
-    # even when index numbers change from 1 to 3 digits (e.g., index 9 vs 399)
-    f.write(f"{sipm_index:}\t {vbd1:.4f}\t {vbd2:.4f}\t {avg_temp:.2f}\t\t {slope:.2f}\t {y_int} \n")
+    for sipm_index, (vbd1, vbd2, avg_temp, slope, y_int) in sps_data.items():
+        # Using string formatting ensures columns stay perfectly aligned 
+        # even when index numbers change from 1 to 3 digits (e.g., index 9 vs 399)
+        f.write(f"{sipm_index:}\t {vbd1:.4f}\t {vbd2:.4f}\t {avg_temp:.2f}\t\t {slope:.2f}\t {y_int} \n")
 print(f"The SPS summary for {Tray_ID} is complete\n")
+
 """

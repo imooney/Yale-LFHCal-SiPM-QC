@@ -49,18 +49,12 @@ def detIV(file):
     with open(textfile, "r") as f:
         lines = f.readlines()
 
-    # Example
-    #num        SMU Voltage (V)   Voltage (V)     Current (A)
-    #-----------------------------------------------------
-    #0              37.804497     37.803391     0.000000365
-    #1              37.824498     37.823380     0.000000324
-    
-    # Current and voltage are aligned in this way
-    # So identify the lines with only 4 entries
-    for line in lines: 
+    # Identifies the lines with 4 entries, e.i the lines with the IV data
+    for i, line in enumerate(lines): 
+
         parts = line.split()
 
-        if len(parts) == 4:
+        if len(parts) == 4 and i < 131:
             try: 
                 index = float(parts[0]) #Number
                 smu_v = float(parts[1]) #SMU voltage
@@ -80,178 +74,253 @@ def detIV(file):
 
 # Determines the breakdown voltage using the relative derivative method
 def RelDer(vol, cur):
+    try: 
+        # Calculate the first derivative of the natural log
+        dln_dV = np.gradient(np.log(cur), vol)
 
-    # Calculate the first derivative of the natural log
-    # Use Savgol filter to smooth the data
-    dln_dV = np.gradient(np.log(cur), vol)
-    #dln_dV = savgol_filter(dln_dV, window_length = 11, polyorder = 3)
+        # A gaussian is fit to the peak of the derivative
+        def gaussian(x, amplitude, mean, sigma):
+            return amplitude * np.exp(-0.5 * ((x - mean) / sigma) ** 2)
+        
+        # Use the maximum value of the arrays as a reference point for the Gaussian fit
+        peak_index = np.argmax(dln_dV)
+        peak_voltage = vol[peak_index]
 
-    # A gaussian is fit to the peak of the derivative
-    def gaussian(x, amplitude, mean, sigma):
-        return amplitude * np.exp(-0.5 * ((x - mean) / sigma) ** 2)
+        # Define a range around the peak for the Gaussian fit
+        range = 0.10
+        lower = peak_voltage - range
+        upper = peak_voltage + range
+
+        # Fit window
+        # Cuts the data using a boolean mask to only include the data within the defined range
+        mask = (vol >= lower) & (vol <= upper)
+        vol_cut    = vol[mask]
+        dln_dV_cut = dln_dV[mask]
+
+        # Fits a Gaussian to the fit window
+        p0 = [max(dln_dV_cut), peak_voltage, range]
+        popt, _ = curve_fit(gaussian, vol_cut, dln_dV_cut, p0=p0)
+
+        # The mean of the fitted Gaussian is taken as the breakdown voltage
+        VBD = popt[1] 
+
+        return VBD
+
+    except Exception as e:
+        print(f"Error in calculating Relative Derivative forSiPM: {SiPM_file_map[SiPM]}")
+        print(f"Error: {e}")
+        return None
     
-    # Use the maximum value of the arrays as a reference point for the Gaussian fit
-    peak_index = np.argmax(dln_dV)
-    peak_voltage = vol[peak_index]
-
-    # Define a range around the peak for the Gaussian fit
-    range = 0.1
-    lower = peak_voltage - range
-    upper = peak_voltage + range
-
-    # Fit window
-    # Cuts the data using a boolean mask to only include the data within the defined range
-    mask = (vol >= lower) & (vol <= upper)
-    vol_cut    = vol[mask]
-    dln_dV_cut = dln_dV[mask]
-
-    # Fits a Gaussian to the fit window
-    p0 = [max(dln_dV_cut), peak_voltage, range]
-    popt, _ = curve_fit(gaussian, vol_cut, dln_dV_cut, p0=p0)
-
-    # The mean of the fitted Gaussian is taken as the breakdown voltage
-    VBD = popt[1] 
-
-    return VBD
-
 # Determines the breakdown voltage using the inverse derivative method
 def InvDer(vol, cur, RD):
+    try: 
+        ln_current = np.log(cur)
+        dln_dV = np.gradient(ln_current, vol)
+        Invdln_dV = 1 / dln_dV
 
-    ln_current = np.log(cur)
-    dln_dV = savgol_filter(np.gradient(ln_current), window_length = 11, polyorder = 3)
-    Invdln_dV = 1 / dln_dV
+        # Boundaries for the fit
+        lower_boundary = RD + 0.10
+        upper_boundary = vol.max()
 
-    # Boundaries for the fit
-    lower_boundary = RD + 0.15
-    upper_boundary = RD + 0.9
+        # Cut out only the data in the fit window
+        mask         = (vol >= lower_boundary) & (vol <= upper_boundary)
+        v_fit        = vol[mask]
+        InvDerv_fit  = Invdln_dV[mask]
 
-    # Cut out only the data in the fit window
-    mask         = (vol >= lower_boundary) & (vol <= upper_boundary)
-    v_fit        = vol[mask]
-    InvDerv_fit  = Invdln_dV[mask]
+        # Fit a straight line to the rising region
+        slope, intercept = np.polyfit(v_fit, InvDerv_fit, 1)
 
-    # Fit a straight line to the rising region
-    slope, intercept = np.polyfit(v_fit, InvDerv_fit, 1)
+        # Breakdown voltage is where the line crosses y = 0
+        VBD = -intercept / slope
 
-    # Breakdown voltage is where the line crosses y = 0
-    VBD = -intercept / slope
+        return VBD
 
-    return VBD
-
+    except Exception as e:
+        print(f"Error in calculating Inverse Derivative for SiPM: {SiPM_file_map[SiPM]}")
+        print(f"Error: {e}")    
+        return None
+    
 # Determines the breakdown voltage using the second derivative method
 def SecDer(vol, cur): 
-    ln_current = np.log(cur)
+    try: 
+        ln_current = np.log(cur)
 
-    dln_dV = savgol_filter(np.gradient(ln_current, vol), window_length = 11, polyorder = 3)
-    d2ln_dV = savgol_filter(np.gradient(dln_dV, vol), window_length = 11, polyorder = 3)
+        dln_dV = savgol_filter(np.gradient(ln_current, vol), window_length = 11, polyorder = 3)
+        d2ln_dV = savgol_filter(np.gradient(dln_dV, vol), window_length = 11, polyorder = 3)
 
-    # Fits a gaussian to the peak 
-    def gaussian(x, amplitude, mean, sigma):
-        return amplitude * np.exp(-0.5 * ((x - mean) / sigma) ** 2)
+        # Fits a gaussian to the peak 
+        def gaussian(x, amplitude, mean, sigma):
+            return amplitude * np.exp(-0.5 * ((x - mean) / sigma) ** 2)
 
-    # Uses the maximum value as a initial guess for the 'mean' of the Gaussian
-    peak_index = np.argmax(d2ln_dV)
-    peak_voltage = voltage[peak_index]
+        # Uses the maximum value as a initial guess for the 'mean' of the Gaussian
+        peak_index = np.argmax(d2ln_dV)
+        peak_voltage = vol[peak_index]
 
-    # Range of the window 
-    range = 0.15
-    lower = peak_voltage - range
-    upper = peak_voltage + range
+        # Range of the window 
+        range = 0.10
+        lower = peak_voltage - range
+        upper = peak_voltage + range
 
-    # Boolean mask to restrict voltage values within the window
-    mask = (vol >= lower) & (vol <= upper)
-    vol_cut    = voltage[mask]
-    d2ln_dV_cut = d2ln_dV[mask]
+        # Boolean mask to restrict voltage values within the window
+        mask = (vol >= lower) & (vol <= upper)
+        vol_cut    = vol[mask]
+        d2ln_dV_cut = d2ln_dV[mask]
 
-    # Fit Gaussian to ONLY the data from the window
-    p0 = [max(d2ln_dV_cut), peak_voltage, range]
-    popt, _ = curve_fit(gaussian, vol_cut, d2ln_dV_cut, p0=p0)
+        # Fit Gaussian to ONLY the data from the window
+        p0 = [max(d2ln_dV_cut), peak_voltage, range]
+        popt, _ = curve_fit(gaussian, vol_cut, d2ln_dV_cut, p0=p0)
+        
+        VBD = popt[1] # The center of the gaussian is the brekadown voltage
+        return VBD
     
-    VBD = popt[1] # The center of the gaussian is the brekadown voltage
-    return VBD
+    except Exception as e:
+        print(f"Error in calculating Second Derivative for SiPM: {SiPM_file_map[SiPM]}")
+        print(f"Error: {e}")
+        return None
 
 # Determines the breakdown voltage using the tangent method
 def Tangent(vol, cur, RD): 
-    ln_current = np.log(cur)
-    # Creates a fit window for the linear line fit to the left of the breakdown voltage
-    left_window = (vol >= RD - 1) & (vol <= RD - 0.65)
 
-    # Performs a linear fit for the baseline using the left_window
-    m_baseline, b_baseline = np.polyfit(vol[left_window], ln_current[left_window], 1)
+    try: 
+        ln_current = np.log(cur)
+        # Creates a fit window for the linear line fit to the left of the breakdown voltage
+        left_window = (vol >= vol.min()) & (vol <= RD - 0.60)
 
-    # Takes the derivative of the natural log of the current to find the inflection point for the tangent line fit
-    dln_dV = np.gradient(ln_current, vol)
+        # Performs a linear fit for the baseline using the left_window
+        m_baseline, b_baseline = np.polyfit(vol[left_window], ln_current[left_window], 1)
 
-    # Find the voltage in array closest to RD
-    RD_idx = np.argmin(np.abs(vol - RD))
+        # Creates a fit window for the linear line at the inflection point 
+        inflection_window = (vol >= RD - 0.15) & (vol <= RD + 0.15)
 
-    # Recall the inflection point is just the breakdown voltage from RD
-    x_inflection = vol[RD_idx]
-    y_inflection = ln_current[RD_idx]
+        # Uses the inflection window to perform a linear fit to the inflection point
+        m_inflection, b_inflection = np.polyfit(vol[inflection_window], ln_current[inflection_window], 1)
 
-    # Perform a linear fit on just the right window region
-    m_tangent = dln_dV[RD_idx] # The slope at the inflection is just dln_dV evaluated at RD
-    b_tangent = y_inflection - m_tangent * x_inflection 
+        # The breakdown is taken as the intersection of the two lines
+        VBD = (b_baseline - b_inflection) / (m_inflection - m_baseline)
+        return VBD
 
-    # Breakdown voltage is the x-value where the tangent line intersects the baseline
-    # Set the two lines equal to each other and solve for x
-    VBD = (b_baseline - b_tangent) / (m_tangent - m_baseline)
-    return VBD
-
-# Determines the breakdown voltage using the Parabolic method
+    except Exception as e:
+        print(f"Error in calculating Tangent method for SiPM: {SiPM_file_map[SiPM]}")
+        print(f"Error: {e}")
+        return None
+    
+"""
 def Parabolic(vol, cur, RD):
-    ln_current = np.log(cur)
-    
-    # Uses a boolean loop to create a window for the baseline fit
-    left_mask = (vol >= RD - 1) & (vol <= RD - 0.65)
-    voltage_left = vol[left_mask]
-    current_left = ln_current[left_mask]
-
-    # Calculates the slope and intercept for the baseline fit line
-    m_baseline, b_baseline = np.polyfit(voltage_left, current_left, 1)
-
-    # Adds more data points to brentq can give random values 
-    vol_fine = np.linspace(vol.min(), vol.max(), 300)
-    interp_funct = interp1d(vol, cur, kind = 'cubic')
-    cur_fine = interp_funct(vol_fine)
-
-    # Shifts voltage to make fitting more stable
-    v_shifted = vol_fine - RD
-   
-    # Window for the Parabolic fit
-    para_mask = (v_shifted >= 0.05) & (v_shifted <= 0.8)
-
-    # Determining the parabolic fit
-    a, b, c = np.polyfit(v_shifted[para_mask], cur_fine[para_mask], 2)
- 
-    def objective(v):
-        # vs is the shifted voltage
-        vs = v - RD
-        parabolic_val = a * vs ** 2 + b * vs+ c # Evaluates the parabolic equation at vs
-        baseline_val = np.exp(m_baseline*v + b_baseline) # Evaluates the baseline at vs
-        
-        # brentq will use parabolic_val - baseline_val to find the intersection of the two functions
-        # Notably, when parabolic - baseline = 0 lies the intersection or VBD given by the parabolic method
-        return parabolic_val - baseline_val
-    
-    # Find intersection using brentq
     try:
-        f_start = objective(vol_fine.min())
-        f_end = objective(vol_fine.max())
+        ln_current = np.log(cur)
+        # Uses a boolean loop to create a window for the baseline fit
+        left_mask = (vol >= vol.min()) & (vol <= RD - 0.6)
+        voltage_left = vol[left_mask]
+        current_left = ln_current[left_mask]
 
-        if f_start * f_end > 0:
+        # Calculates the slope and intercept for the baseline fit line
+        m_baseline, b_baseline = np.polyfit(voltage_left, current_left, 1)
+
+        # Adds more data points to brentq can give random values 
+        vol_fine = np.linspace(vol.min(), vol.max(), 300)
+        interp_funct = interp1d(vol, cur, kind = 'cubic')
+        cur_fine = interp_funct(vol_fine)
+
+        # Shifts voltage to make fitting more stable
+        v_shifted = vol_fine - RD
+
+        # Window for the Parabolic fit
+        para_mask = (v_shifted >= 0.05) & (v_shifted <= v_shifted.max())
+
+        # Determining the parabolic fit
+        a, b, c = np.polyfit(v_shifted[para_mask], cur_fine[para_mask], 2)
+
+        def objective(v):
+            # vs is the shifted voltage
+            vs = v - RD
+            parabolic_val = a * vs ** 2 + b * vs+ c # Evaluates the parabolic equation at vs
+            baseline_val = np.exp(m_baseline*v + b_baseline) # Evaluates the baseline at vs
+            
+            # brentq will use parabolic_val - baseline_val to find the intersection of the two functions
+            # Notably, when parabolic - baseline = 0 lies the intersection or VBD given by the parabolic method
+            return parabolic_val - baseline_val
+            
+        # Find intersection using brentq
+        try:
+            f_start = objective(vol_fine.min())
+            f_end = objective(vol_fine.max())
+
+            if f_start * f_end > 0:
+                return None
+        
+        except Exception as e:
+            # print(f"Error in brentq for SiPM: {SiPM_file_map[SiPM]}")
+            print(f"Error: {e}")
             return None
         
         # brentq uses the objective function to find the intersection point
         # This is the breakdown voltage extrapolated by the parabolic method 
         VBD = brentq(objective, vol_fine.min(), vol_fine.max(), xtol = 1e-6)
         return VBD
-    
+
     except Exception as e:
-        return (None)
+        #print(f"Error in calculating Parabolic method for SiPM: {SiPM_file_map[SiPM]}")
+        print(f"Error: {e}")
+        return None
+"""
+
+
+def Parabolic(vol, cur, RD):
+    try: 
+        ln_current = np.log(cur)
+
+        # Uses a boolean loop to create a window for the baseline fit
+        left_mask = (vol >= vol.min()) & (vol <= RD - 0.60)
+        voltage_left = vol[left_mask]
+        current_left = ln_current[left_mask]
+
+        # Calculates the slope and intercept for the baseline fit line
+        m_baseline, b_baseline = np.polyfit(voltage_left, current_left, 1)
+
+        # Shifts voltage to make fitting more stable
+        v_shifted = vol - RD
+
+        # Window for the Parabolic fit
+        para_mask = (v_shifted >= 0.20) & (v_shifted <= v_shifted.max())
+        # Fits parabola only to original raw IV points
+        a, b, c = np.polyfit(v_shifted[para_mask], cur[para_mask], 2)
+
+        def objective(v):
+            # vs is the shifted voltage
+            vs = v - RD
+            parabolic_val = a * vs ** 2 + b * vs + c # Evaluates the parabolic equation at vs
+            baseline_val = np.exp(m_baseline*v + b_baseline) # Evaluates the baseline at vs
+            
+            # brentq will use parabolic_val - baseline_val to find the intersection of the two functions
+            # Notably, when parabolic - baseline = 0 lies the intersection or VBD given by the parabolic method
+            return parabolic_val - baseline_val
+
+            # Find intersection using brentq
+        try:
+            f_start = objective(vol.min())
+            f_end = objective(vol.max())
+
+            if f_start * f_end > 0:
+                return None
+
+        except Exception as e:
+                    print(f"Error in brentq for SiPM: {SiPM_file_map[SiPM]}")
+                    print(f"Error: {e}")
+                    return None
+
+        VBD = brentq(objective, vol.min(), vol.max(), xtol = 1e-6)
+        return VBD
+        
+    except Exception as e:
+        print(f"Error in calculating Parabolic method for SiPM: {SiPM_file_map[SiPM]}")
+        print(f"Error: {e}")
+        return None
+
+
 
 # Put the path to the folder with all your tray information
-folder_with_trays = "/Users/mekail/Documents/Wright Lab/Michael's Code/production/robot_production"
+#folder_with_trays = "/Users/mekail/Documents/Wright Lab/Main Code/production2/robot_production"
+folder_with_trays = '/Users/mekail/Documents/Wright Lab/Main Code/RepeatedTrays'
 
 # Look inside the folder and filter out only the directories (tray folders)
 trays = [
@@ -314,13 +383,20 @@ for tray in trays:
         VBD_Tan = Tangent(voltage, current, VBD_RD)
         VBD_Para = Parabolic(voltage, current, VBD_RD)
 
+        # If ANY method failed, skip this SiPM
+        if any(vbd is None for vbd in [VBD_RD, VBD_Inv, VBD_Sec, VBD_Tan, VBD_Para]):
+            print(f"Skipping SiPM {SiPM}: One or more methods failed")
+            continue
+
         # Temperature Corrections
         temp_diff = 25 - temp_avg
-        VBD_RD = (VBD_RD  + temp_diff * 0.037)
-        VBD_Inv = (VBD_Inv + temp_diff * 0.036)
-        VBD_Sec = (VBD_Sec  + temp_diff * 0.036)
-        VBD_Tan = (VBD_Tan  + temp_diff * 0.036)
-        VBD_Para = (VBD_Para + temp_diff * 0.036)
+
+        temp_coefficient = 0.034 # mV/C
+        VBD_RD = (VBD_RD  + temp_diff * temp_coefficient)
+        VBD_Inv = (VBD_Inv + temp_diff * temp_coefficient)
+        VBD_Sec = (VBD_Sec  + temp_diff * temp_coefficient)
+        VBD_Tan = (VBD_Tan  + temp_diff * temp_coefficient)
+        VBD_Para = (VBD_Para + temp_diff * temp_coefficient)
 
         SiPMnumlist.append(SiPM)
         Temperaturelist.append(temp_avg)
@@ -507,3 +583,101 @@ print("All conversions are complete!")
 end_time = time.time()
 execution_time = end_time - start_time
 print(f"Code took {execution_time} seconds to run")
+
+
+
+# Determines the breakdown voltage using the Parabolic method
+#def Parabolic(vol, cur, RD):
+    # try: 
+    #     ln_current = np.log(cur)
+        
+    #     # Uses a boolean loop to create a window for the baseline fit
+    #     left_mask = (vol >= RD - 1) & (vol <= RD - 0.65)
+    #     voltage_left = vol[left_mask]
+    #     current_left = ln_current[left_mask]
+
+    #     # Calculates the slope and intercept for the baseline fit line
+    #     m_baseline, b_baseline = np.polyfit(voltage_left, current_left, 1)
+
+    #     # Adds more data points to brentq can give random values 
+    #     vol_fine = np.linspace(vol.min(), vol.max(), 300)
+    #     interp_funct = interp1d(vol, cur, kind = 'cubic')
+    #     cur_fine = interp_funct(vol_fine)
+
+    #     # Shifts voltage to make fitting more stable
+    #     v_shifted = vol_fine - RD
+    
+    #     # Window for the Parabolic fit
+    #     para_mask = (v_shifted >= 0.05) & (v_shifted <= 0.8)
+
+    #     # Determining the parabolic fit
+    #     a, b, c = np.polyfit(v_shifted[para_mask], cur_fine[para_mask], 2)
+    
+    #     def objective(v):
+    #         # vs is the shifted voltage
+    #         vs = v - RD
+    #         parabolic_val = a * vs ** 2 + b * vs+ c # Evaluates the parabolic equation at vs
+    #         baseline_val = np.exp(m_baseline*v + b_baseline) # Evaluates the baseline at vs
+            
+    #         # brentq will use parabolic_val - baseline_val to find the intersection of the two functions
+    #         # Notably, when parabolic - baseline = 0 lies the intersection or VBD given by the parabolic method
+    #         return parabolic_val - baseline_val
+        
+    # # Find intersection using brentq
+    #     try:
+    #         f_start = objective(vol_fine.min())
+    #         f_end = objective(vol_fine.max())
+
+    #         if f_start * f_end > 0:
+    #             return None
+        
+    #     except Exception as e:
+    #         print(f"Error in brentq for SiPM: {SiPM_file_map[SiPM]}")
+    #         print(f"Error: {e}")
+    #         return None
+        
+    #     # brentq uses the objective function to find the intersection point
+    #     # This is the breakdown voltage extrapolated by the parabolic method 
+    #     VBD = brentq(objective, vol_fine.min(), vol_fine.max(), xtol = 1e-6)
+    #     return VBD
+    
+    # except Exception as e:
+    #     print(f"Error in calculating Parabolic method for SiPM: {SiPM_file_map[SiPM]}")
+    #     print(f"Error: {e}")
+    #     return None
+
+# Determines the breakdown voltage using the tangent method
+#def Tangent(vol, cur, RD): 
+
+    # #try: 
+    #     ln_current = np.log(cur)
+    #     # Creates a fit window for the linear line fit to the left of the breakdown voltage
+    #     left_window = (vol >= RD - 1) & (vol <= RD - 0.65)
+
+    #     # Performs a linear fit for the baseline using the left_window
+    #     m_baseline, b_baseline = np.polyfit(vol[left_window], ln_current[left_window], 1)
+
+
+    #     # Takes the derivative of the natural log of the current to find the inflection point for the tangent line fit
+    #     dln_dV = np.gradient(ln_current, vol)
+
+    #     # Find the voltage in array closest to RD
+    #     RD_idx = np.argmin(np.abs(vol - RD))
+
+    #     # Recall the inflection point is just the breakdown voltage from RD
+    #     x_inflection = vol[RD_idx]
+    #     y_inflection = ln_current[RD_idx]
+
+    #     # Perform a linear fit on just the right window region
+    #     m_tangent = dln_dV[RD_idx] # The slope at the inflection is just dln_dV evaluated at RD
+    #     b_tangent = y_inflection - m_tangent * x_inflection 
+
+    #     # Breakdown voltage is the x-value where the tangent line intersects the baseline
+    #     # Set the two lines equal to each other and solve for x
+    #     VBD = (b_baseline - b_tangent) / (m_tangent - m_baseline)
+    #     return VBD
+
+    # except Exception as e:
+    #     print(f"Error in calculating Tangent method for SiPM: {SiPM_file_map[SiPM]}")
+    #     print(f"Error: {e}")
+    #     return None
