@@ -30,7 +30,7 @@ const char string_tempcorr_short[2][10] = {"","_25C"};
 const char string_testmode[2][10] = {"cass","robot"};
 
 char string_dark_current_types[2][10] = {"4above","3below"};
-char string_dark_current_types_long[2][20] = {"V_{br} + 4","V_{br} - 3"};
+char string_dark_current_types_long[2][20] = {"V_{bd} + 4","V_{bd} - 3"};
 
 // Global plot objects
 TCanvas* gCanvas_solo;
@@ -297,10 +297,10 @@ void makeCorrelationIVSPS(std::string tray, bool flag_run_at_25_celcius) {
   graph_correlation->GetYaxis()->SetTitle("V_{bd}^{SPS} [V]");
 #else
   graph_correlation->SetTitle("");
-  graph_correlation->GetXaxis()->SetTitle(Form("Tray ##bf{%s} #color[%i]{IV} V_{br} [V]",
+  graph_correlation->GetXaxis()->SetTitle(Form("Tray ##bf{%s} #color[%i]{IV} V_{bd} [V]",
                                                tray.c_str(),color_IV[0]));
   graph_correlation->GetXaxis()->SetTitleOffset(1.1);
-  graph_correlation->GetYaxis()->SetTitle(Form("Tray ##bf{%s} #color[%i]{SPS} V_{br} [V]",
+  graph_correlation->GetYaxis()->SetTitle(Form("Tray ##bf{%s} #color[%i]{SPS} V_{bd} [V]",
                                                tray.c_str(),color_SPS[0]));
 #endif
   
@@ -375,7 +375,7 @@ void makeCorrelationIVSPS(std::string tray, bool flag_run_at_25_celcius) {
 #ifdef paperplot
                              ";V_{bd}^{IV} #minus V_{bd}^{SPS} [V];SiPM Counts",
 #else
-                             Form(";#color[%i]{IV} - #color[%i]{SPS}) V_{br} [V];Counts",
+                             Form(";#color[%i]{IV} - #color[%i]{SPS}) V_{bd} [V];Counts",
                                   tray.c_str(),color_IV[0], color_SPS[0]),
 #endif
                                   
@@ -552,11 +552,11 @@ void makeHist_DarkCurrent() {
   TLegend* dark_current_legend = new TLegend(0.2, 0.68, 0.5, 0.85);
   dark_current_legend->SetLineWidth(0);
   if (hist_dark_current_undervoltage[0]->GetEntries() > 0) {
-    dark_current_legend->AddEntry(hist_dark_current_undervoltage[0], "I_{dark} at V = (V_{br} #minus 3) [cassette]", "f");
-    dark_current_legend->AddEntry(hist_dark_current_overvoltage[0], "I_{dark} at V = (V_{br} + 4) [cassette]", "f");
+    dark_current_legend->AddEntry(hist_dark_current_undervoltage[0], "I_{dark} at V = (V_{bd} #minus 3) [cassette]", "f");
+    dark_current_legend->AddEntry(hist_dark_current_overvoltage[0], "I_{dark} at V = (V_{bd} + 4) [cassette]", "f");
   } if (hist_dark_current_undervoltage[1]->GetEntries() > 0) {
-    dark_current_legend->AddEntry(hist_dark_current_undervoltage[1], "I_{dark} at V = (V_{br} #minus 3) [robot]", "f");
-    dark_current_legend->AddEntry(hist_dark_current_overvoltage[1], "I_{dark} at V = (V_{br} + 4) [robot]", "f");
+    dark_current_legend->AddEntry(hist_dark_current_undervoltage[1], "I_{dark} at V = (V_{bd} #minus 3) [robot]", "f");
+    dark_current_legend->AddEntry(hist_dark_current_overvoltage[1], "I_{dark} at V = (V_{bd} + 4) [robot]", "f");
   }
   dark_current_legend->Draw();
   
@@ -632,7 +632,7 @@ void makeHist_DarkCurrent() {
   // Mark note counts over spec maxiumum
   float overint_ypos = hamamatsu_tray_ypos - text_size*std::floor((num_trays_displayed+1)/2) - 0.08*(1 + tray_display_mode == 0);
   drawText("SiPMs over spec max", hamamatsu_tray_xpos-0.02, overint_ypos, false, kBlack, 0.035);
-  drawText(Form("(%.1f nA at V_{br} + 4): ",Hamamatsu_spec_max_Idark), hamamatsu_tray_xpos-0.02, overint_ypos-0.04, false, kBlack, 0.035);
+  drawText(Form("(%.1f nA at V_{bd} + 4): ",Hamamatsu_spec_max_Idark), hamamatsu_tray_xpos-0.02, overint_ypos-0.04, false, kBlack, 0.035);
   int count_overmax = countDarkCurrentOverLimitAllTrays(Hamamatsu_spec_max_Idark);
   int count_total = countSiPMsAllTrays();
   float percent_overmax = 100. * count_overmax / count_total;
@@ -686,10 +686,10 @@ void makeIndexSeries(bool flag_run_at_25_celcius) {
     
     // Make histograms
     TH1F* hist_indexed_Vpeak = new TH1F("hist_indexed_Vpeak", 
-                                        ";SiPM index [flattened];V_{br} [V]",
+                                        ";SiPM index [flattened];V_{bd} [V]",
                                         IV_size, 0, IV_size);
     TH1F* hist_indexed_Vbreakdown = new TH1F("hist_indexed_Vbreakdown",
-                                            ";SiPM index [flattened];V_{br} [V]",
+                                            ";SiPM index [flattened];V_{bd} [V]",
                                             SPS_size, 0, SPS_size);
     
     // Append all data
@@ -1191,27 +1191,27 @@ void makeIndexedTray(bool flag_run_at_25_celcius,
   // Initialize Histograms
   // Main histograms of IV, SPS and Hamamatsu nominal
   TH1F* hist_indexed_Vpeak_tray = new TH1F("hist_indexed_Vpeak_tray",
-                                           ";Hamamatsu Tray Number;V_{br} [V]",
+                                           ";Hamamatsu Tray Number;V_{bd} [V]",
                                            n_trays, 0, n_trays);
   TH1F* hist_indexed_Vbreakdown_tray = new TH1F("hist_indexed_Vbreakdown",
-                                                ";Hamamatsu Tray Number;V_{br} [V]",
+                                                ";Hamamatsu Tray Number;V_{bd} [V]",
                                                 n_trays, 0, n_trays);
   TH1F* hist_indexed_Vbreakdown_nominal = new TH1F("hist_indexed_Vbreakdown_nominal",
-                                                   ";Hamamatsu Tray Number;V_{Br} [V]",
+                                                   ";Hamamatsu Tray Number;V_{bd} [V]",
                                                    n_trays, 0, n_trays);
   // Difference against nominal for lower plot panel
   TH1F* hist_diffnominal_Vpeak = new TH1F("hist_diffnominal_Vpeak",
-                                           ";Hamamatsu Tray Number;V_{br} #minus V_{br, Nominal} [V]",
+                                           ";Hamamatsu Tray Number;V_{bd} #minus V_{bd, Nominal} [V]",
                                            n_trays, 0, n_trays);
   TH1F* hist_diffnominal_Vbreakdown = new TH1F("hist_diffnominal_Vbreakdown",
-                                                ";Hamamatsu Tray Number;V_{br} #minus V_{br, Nominal} [V]",
+                                                ";Hamamatsu Tray Number;V_{bd} #minus V_{bd, Nominal} [V]",
                                                 n_trays, 0, n_trays);
   // Projections for computing statistical information
   TH1F* proj_diffnominal_Vpeak = new TH1F("proj_diffnominal_Vpeak",
-                                          ";V_{br} #minus V_{br, Nominal} [V];Counts",
+                                          ";V_{bd} #minus V_{bd, Nominal} [V];Counts",
                                           50, -1, 1);
   TH1F* proj_diffnominal_Vbreakdown = new TH1F("proj_diffnominal_Vbreakdown",
-                                               ";V_{br} #minus V_{br, Nominal} [V];Counts",
+                                               ";V_{bd} #minus V_{bd, Nominal} [V];Counts",
                                                50, -1, 1);
   
   // Alphabetize, separate by batch
@@ -1918,7 +1918,7 @@ void makeCorrelationVbrOutliers(bool flag_run_at_25_celcius) {
   
   // Draw IV graph
   IV_correlation_full->GetYaxis()->SetRangeUser(0, 20);
-  IV_correlation_full->GetXaxis()->SetTitle("Tray Avg. IV Breakdown V_{br} [V]");
+  IV_correlation_full->GetXaxis()->SetTitle("Tray Avg. IV Breakdown V_{bd} [V]");
   IV_correlation_full->GetYaxis()->SetTitle("Tray IV Outliership [% SiPMs]");
 //  IV_correlation_full->GetXaxis()->SetTitleOffset(1.1);
   IV_correlation_full->Draw("a");
@@ -1946,7 +1946,7 @@ void makeCorrelationVbrOutliers(bool flag_run_at_25_celcius) {
   
   // Draw SPS graph
   SPS_correlation_full->GetYaxis()->SetRangeUser(0, 30);
-  SPS_correlation_full->GetXaxis()->SetTitle("Tray Avg. IV Breakdown V_{br} [V]");
+  SPS_correlation_full->GetXaxis()->SetTitle("Tray Avg. IV Breakdown V_{bd} [V]");
   SPS_correlation_full->GetYaxis()->SetTitle("Tray SPS Outliership [% SiPMs]");
   SPS_correlation_full->Draw("a");
   
@@ -2001,7 +2001,7 @@ void makeTrayMapVpeak(bool flag_run_at_25_celcius) {
     // Make map histogram
     int IV_size = gReader->GetIV()->at(i_tray)->IV_Vpeak->size();
     TH2F* map_tray_Vpeak = new TH2F("map_tray_Vpeak",
-                                    ";SiPM Tray Column;SiPM Tray Row;Deviation from Tray Avg. #color[2]{#bf{IV}} V_{br} [V]",
+                                    ";SiPM Tray Column;SiPM Tray Row;Deviation from Tray Avg. #color[2]{#bf{IV}} V_{bd} [V]",
                                     NCOL, 0, NCOL, NROW, 0, NROW);
     for (int i_IV = 0; i_IV < IV_size; ++i_IV) {
       if (flag_run_at_25_celcius) {
@@ -2065,7 +2065,7 @@ void makeTrayMapVbreakdown(bool flag_run_at_25_celcius) {
     // Make map histogram
     int SPS_size = gReader->GetSPS()->at(i_tray)->SPS_Vbd->size();
     TH2F* map_tray_Vbreakdown = new TH2F("map_tray_Vbreakdown",
-                                         ";SiPM Tray Column;SiPM Tray Row;Deviation from Tray Avg. #color[2]{#bf{SPS}} V_{br} [V]",
+                                         ";SiPM Tray Column;SiPM Tray Row;Deviation from Tray Avg. #color[2]{#bf{SPS}} V_{bd} [V]",
                                          NCOL, 0, NCOL, NROW, 0, NROW);
     for (int i_SPS = 0; i_SPS < SPS_size; ++i_SPS) {
       if (flag_run_at_25_celcius) {
@@ -2130,7 +2130,7 @@ void makeTestMapVpeak(bool flag_run_at_25_celcius) {
     // Make map histogram
     int IV_size = gReader->GetIV()->at(i_tray)->IV_Vpeak->size();
     TH2F* map_test_Vpeak = new TH2F("map_test_Vpeak",
-                                    ";Cassette Index;IV Test Set;Deviation from Tray Avg. #color[2]{#bf{IV}} V_{br} [V]",
+                                    ";Cassette Index;IV Test Set;Deviation from Tray Avg. #color[2]{#bf{IV}} V_{bd} [V]",
                                     32, 0, 32, 15, 0, 15);
     for (int i_IV = 0; i_IV < IV_size; ++i_IV) {
       if (flag_run_at_25_celcius) {
@@ -2193,7 +2193,7 @@ void makeTestMapVbreakdown(bool flag_run_at_25_celcius) {
     // Make map histogram
     int SPS_size = gReader->GetSPS()->at(i_tray)->SPS_Vbd->size();
     TH2F* map_test_Vbreakdown = new TH2F("map_test_Vbreakdown",
-                                         ";Cassette Index;SPS Test Set;Deviation from Tray Avg. #color[2]{#bf{SPS}} V_{br} [V]",
+                                         ";Cassette Index;SPS Test Set;Deviation from Tray Avg. #color[2]{#bf{SPS}} V_{bd} [V]",
                                          32, 0, 32, 15, 0, 15);
     for (int i_SPS = 0; i_SPS < SPS_size; ++i_SPS) {
       if (flag_run_at_25_celcius) {
@@ -2259,22 +2259,22 @@ void makeTrayMapOutliership(bool flag_run_at_25_celcius) {
                                  Form(";SiPM Tray Column;SiPM Tray Row;Total Good SiPM Measurements"),
                                  NCOL, 0, NCOL, NROW, 0, NROW);
     TH2F* map_tray_outliers_IV = new TH2F(Form("map_tray_outliers_IV_%s", string_testmode[i_cass]),
-                                          Form(";SiPM Tray Column;SiPM Tray Row;Average #color[2]{#bf{IV}} V_{br} Outliership among %i Trays [V]",
+                                          Form(";SiPM Tray Column;SiPM Tray Row;Average #color[2]{#bf{IV}} V_{bd} Outliership among %i Trays [V]",
                                                ntray[i_cass]),
                                           NCOL, 0, NCOL, NROW, 0, NROW);
     TH2F* map_tray_outliers_PS = new TH2F(Form("map_tray_outliers_SPS_%s", string_testmode[i_cass]),
-                                          Form(";SiPM Tray Column;SiPM Tray Row;Average #color[2]{#bf{SPS}} V_{br} Outliership among %i Trays [V]",
+                                          Form(";SiPM Tray Column;SiPM Tray Row;Average #color[2]{#bf{SPS}} V_{bd} Outliership among %i Trays [V]",
                                                ntray[i_cass]),
                                           NCOL, 0, NCOL, NROW, 0, NROW);
     
     TH1F* indexed_outliers_IV = new TH1F(Form("indexed_outliers_IV_%s", string_testmode[i_cass]),
-                                         ";SiPM Index;Average V_{br} Outliership [V]",
+                                         ";SiPM Index;Average V_{bd} Outliership [V]",
                                          460, 0, 460);
     indexed_outliers_IV->SetMarkerColor(plot_colors[0]);
     indexed_outliers_IV->SetMarkerStyle(20);
 //    indexed_outliers_IV->SetMarkerStyle(24);
     TH1F* indexed_outliers_PS = new TH1F(Form("indexed_outliers_SPS_%s", string_testmode[i_cass]),
-                                         Form(";SiPM Index;Average V_{br} Outliership among %i Trays [V]",
+                                         Form(";SiPM Index;Average V_{bd} Outliership among %i Trays [V]",
                                               ntray[i_cass]),
                                          460, 0, 460);
     indexed_outliers_PS->SetMarkerColor(plot_colors[1]);
@@ -2283,13 +2283,13 @@ void makeTrayMapOutliership(bool flag_run_at_25_celcius) {
     
     
     TH1F* indexed_outliers_IV_mod = new TH1F(Form("indexed_outliers_IV_%s", string_testmode[i_cass]),
-                                         Form(";SiPM Index;Average V_{br} Outliership among %i Trays [V]",
+                                         Form(";SiPM Index;Average V_{bd} Outliership among %i Trays [V]",
                                               ntray[i_cass]),
                                          23, 0, 23);
     indexed_outliers_IV_mod->SetMarkerColor(plot_colors[0]);
     indexed_outliers_IV_mod->SetMarkerStyle(20);
     TH1F* indexed_outliers_PS_mod = new TH1F(Form("indexed_outliers_SPS_%s", string_testmode[i_cass]),
-                                         Form(";SiPM Index;Average V_{br} Outliership among %i Trays [V]",
+                                         Form(";SiPM Index;Average V_{bd} Outliership among %i Trays [V]",
                                               ntray[i_cass]),
                                          23, 0, 23);
     indexed_outliers_PS_mod->SetMarkerColor(plot_colors[1]);
