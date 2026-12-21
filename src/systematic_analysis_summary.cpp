@@ -20,6 +20,10 @@ bool global_flag_run_at_25_celcius = false;
 bool global_flag_adjust_IV_tempcorr = false;
 bool global_flag_find_cycle_temp_gradient = true;
 bool reproducibility_skip_SPS = false;
+bool reproducibility_skip_3der = false;
+
+
+#define repsyst_robot
 
 
 // Some helpful label strings
@@ -44,10 +48,10 @@ std::vector<std::vector<TPad*> > surfacecorr_pads;
 
 
 // Global data collectors
-const int nbins_residualhist = 21;
+const int nbins_residualhist = 40;
 const int nbins_stdevhist = 10;
-TH1D* gHist_rep_residual[2];        // Residuals for reproducibility comparisons among SiPMs
-TH1D* gHist_rep_stdev[2];           // Stdev of SiPM repeated test distributions in a histogram
+TH1D* gHist_rep_residual[3];        // Residuals for reproducibility comparisons among SiPMs
+TH1D* gHist_rep_stdev[3];           // Stdev of SiPM repeated test distributions in a histogram
 TH1D* gData_cycletest_sipm_pair_difference_IV;    // Differences between IV test of same SiPM from adjacent cassette locations after temperature correction to 25C
 TH1D* gData_cycletest_sipm_pair_difference_SPS;   // Differences bewteen SPS test of same SiPM from adjacent cassette locations after temperature correction to 25C
 double avg_sipm_pair_difference[2] = {0,0};
@@ -55,8 +59,9 @@ int count_sipm_pair_differences = 0;
 
 // Error estimators
 const double error_confidence = 0.9; // TODO frequentist confidence interval
-double gRepError_IV[2] = {0,0};     // Mean error from IV reproducibility, useful for other systematics/plots
-double gRepError_SPS[2] = {0,0};    // Mean error from SPS reproducibility, useful for other measurements
+double gRepError_IV[2] = {0,0};      // Mean error from IV reproducibility, useful for other systematics/plots
+double gRepError_SPS[2] = {0,0};     // Mean error from SPS reproducibility, useful for other measurements
+double gRepError_3der[2] = {0,0};    // Mean error from IV 3rd derivative, useful for other measurements
 double gTempcorr_IV = 0.0369;        // Hamamatsu spec temperature correction: 34 mV / Kelvin. From our fits, maybe more like 36.5 mV/K or so
 
 // Plot limit controls
@@ -115,9 +120,42 @@ void systematic_analysis_summary() {
   gCanvas_solo = new TCanvas();
   gCanvas_surfacecorr = new TCanvas();
   
-  // *-- Analysis tasks: Reproducibility
+#ifdef repsyst_robot
+  // *-- Analysis tasks: Reproducibility (Robot)
   
+  // Read IV and SPS data for reproducibility tests
+  reader->SetSubDirectory("repsyst_robot"); // Full repeated cassette measurement dataset
+  reader->ReadFile("../data/syst_traylist_repsyst_robot.txt");
+  reader->ReadDataIV();
+  reader->ReadDataSPS();
+  reader->ReadData3Der();
   
+  // Run for both temperature correction states
+  for (int i_tempcorr = 0; i_tempcorr < 2; ++i_tempcorr) {
+    // Initialize padded canvas
+    gCanvas_cassetteplot = new TCanvas();
+    gCanvas_cassetteplot->SetCanvasSize(1500,830);
+    cassette_pad = buildPad("cassette_pad", 0, 0, 1, 0.75/0.83);
+    cassette_pad->cd();
+    cassette_pads = divideFlush(gPad, 8, 4, 0.025, 0.005, 0.05, 0.01);
+    
+    global_flag_run_at_25_celcius = i_tempcorr;
+    
+    // Initialize global hists
+    initializeGlobalReproducabilityHists();
+    
+    // Make plots from reproducibility tests
+    makeReproducabilityHist("250821-1302");
+    makeReproducabilityHist("250911-1506");
+    
+    // Make composite plots with data from all repeated tests
+    drawGlobalReproducabilityHists();
+    
+    cassette_pads.clear();
+  }
+  return;
+#else
+  // *-- Analysis tasks: Reproducibility (Cassette)
   
   // Read IV and SPS data for reproducibility tests
   reader->SetSubDirectory("cassetterep"); // Full repeated cassette measurement dataset
@@ -173,6 +211,7 @@ void systematic_analysis_summary() {
     
     cassette_pads.clear();
   }
+#endif
   
   
   // *-- Analysis tasks: Operating Voltage
@@ -252,8 +291,8 @@ void systematic_analysis_summary() {
   reader->ReadDataSPS();
   
   std::vector<int> trays_to_overlay;
-  trays_to_overlay.push_back(0);
   trays_to_overlay.push_back(1);
+  trays_to_overlay.push_back(0);
   trays_to_overlay.push_back(2);
   trays_to_overlay.push_back(3);
   makeIndexOverlay(trays_to_overlay);
@@ -268,8 +307,8 @@ void systematic_analysis_summary() {
 // These keep track of residuals and reproducibility test stdev
 // throughout all trays and available data when running makeReproducabilityHist()
 void initializeGlobalReproducabilityHists() {
-  char testtype[2][5] = {"IV","SPS"};
-  for (int i_test = 0; i_test < 2; ++i_test) {
+  char testtype[3][5] = {"IV","SPS","3Der"};
+  for (int i_test = 0; i_test < 3; ++i_test) {
     gHist_rep_residual[i_test] = new TH1D(Form("hist_rep_residual_%s",testtype[i_test]),
                                           ";Reproducability Residual V_{br} - V_{br}^{Rep. Avg.} [mV];Count of SiPM Tests",
                                           nbins_residualhist, volthist_range[0]*1000,volthist_range[1]*1000);
@@ -307,6 +346,7 @@ void drawGlobalReproducabilityHists(std::string modifier) {
   gHist_rep_residual[0]->GetXaxis()->SetTitleOffset(1.1);
   gHist_rep_residual[0]->Draw("hist");
   gHist_rep_residual[1]->Draw("hist same");
+  gHist_rep_residual[2]->Draw("hist same");
   
   // Label the plot with some descriptive text
   TLatex* top_tex[6];
@@ -322,6 +362,7 @@ void drawGlobalReproducabilityHists(std::string modifier) {
   vbd_legend->SetLineWidth(0);
   vbd_legend->AddEntry(gHist_rep_residual[0], Form("V_{bd} from IV curve (#sigma = %.4f)",gHist_rep_residual[0]->GetStdDev()), "f");
   vbd_legend->AddEntry(gHist_rep_residual[1], Form("V_{bd} from SPS (#sigma = %.4f)",gHist_rep_residual[1]->GetStdDev()), "f");
+  vbd_legend->AddEntry(gHist_rep_residual[2], Form("V_{bd} from 3Der. (#sigma = %.4f)",gHist_rep_residual[2]->GetStdDev()), "f");
   vbd_legend->Draw();
   
   // Save residual curve
@@ -336,12 +377,14 @@ void drawGlobalReproducabilityHists(std::string modifier) {
 //  gHist_rep_stdev[0]->GetYaxis()->SetRangeUser(0, max_stdev_plotrange);
   gHist_rep_stdev[0]->Draw("hist");
   gHist_rep_stdev[1]->Draw("hist same");
+  gHist_rep_stdev[2]->Draw("hist same");
   
   // Redraw the descriptive text
   for (int iTex = 0; iTex < 6; ++iTex) top_tex[iTex]->Draw();
   
   // Add lines to mark the average error
   gRepError_IV[global_flag_run_at_25_celcius] /= static_cast<double>(ntotal_sipms);
+  gRepError_SPS[global_flag_run_at_25_celcius] /= static_cast<double>(ntotal_sipms);
   gRepError_SPS[global_flag_run_at_25_celcius] /= static_cast<double>(ntotal_sipms);
   std::cout << "SPS error = " << gRepError_SPS[global_flag_run_at_25_celcius] << std::endl;
   
@@ -361,20 +404,42 @@ void drawGlobalReproducabilityHists(std::string modifier) {
                         1000*gRepError_SPS[global_flag_run_at_25_celcius],
                         gHist_rep_stdev[1]->GetBinContent(gHist_rep_stdev[1]->FindBin(1000*gRepError_SPS[global_flag_run_at_25_celcius])));
   
+  TLine* avgerr_line_3der = new TLine();
+  avgerr_line_3der->SetLineStyle(7);
+  avgerr_line_3der->SetLineWidth(2);
+  avgerr_line_3der->SetLineColor(plot_colors_alt[2]);
+  avgerr_line_3der->DrawLine(1000*gRepError_3der[global_flag_run_at_25_celcius], 0,
+                             1000*gRepError_3der[global_flag_run_at_25_celcius],
+                             gHist_rep_stdev[2]->GetBinContent(gHist_rep_stdev[2]->FindBin(1000*gRepError_3der[global_flag_run_at_25_celcius])));
+  
   // Draw legend + average line
   vbd_legend = new TLegend(0.58, 0.39, 0.9, 0.73);
   vbd_legend->SetLineWidth(0);
   vbd_legend->AddEntry(gHist_rep_residual[0], "V_{bd} from IV curve", "f");
   vbd_legend->AddEntry(gHist_rep_residual[1], "V_{bd} from SPS", "f");
+  vbd_legend->AddEntry(gHist_rep_residual[2], "V_{bd} from 3Der.", "f");
   vbd_legend->AddEntry(avgerr_line_IV, Form("Average #sigma_{Vbd}^{IV} (#color[2]{%.3f} mV)",
                                             1000*gRepError_IV[global_flag_run_at_25_celcius]), "l");
   vbd_legend->AddEntry(avgerr_line_SPS, Form("Average #sigma_{Vbd}^{SPS} (#color[2]{%.3f} mV)",
+                                             1000*gRepError_SPS[global_flag_run_at_25_celcius]), "l");
+  vbd_legend->AddEntry(avgerr_line_3der, Form("Average #sigma_{Vbd}^{SPS} (#color[2]{%.3f} mV)",
                                              1000*gRepError_SPS[global_flag_run_at_25_celcius]), "l");
   vbd_legend->Draw();
   
   gCanvas_solo->SaveAs(Form("../plots/systematic_plots/reproducibility%s/%s_reproducibility_stdev.pdf",
                        string_tempcorr_short[global_flag_run_at_25_celcius],
                             modifier.c_str()));
+  
+  // Report on statistical moments
+  std::cout << "Moments for IV :: {" << gHist_rep_residual[0]->GetMean() << ", "
+                                     << gHist_rep_residual[0]->GetStdDev() << ", "
+                                     << gHist_rep_residual[0]->GetSkewness() << "}." << std::endl;
+  std::cout << "Moments for SPS :: {" << gHist_rep_residual[1]->GetMean() << ", "
+                                      << gHist_rep_residual[1]->GetStdDev() << ", "
+                                      << gHist_rep_residual[1]->GetSkewness() << "}." << std::endl;
+  std::cout << "Moments for 3Der :: {" << gHist_rep_residual[2]->GetMean() << ", "
+                                       << gHist_rep_residual[2]->GetStdDev() << ", "
+                                       << gHist_rep_residual[2]->GetSkewness() << "}." << std::endl;
   
   // Clean hists for another run
   delete gHist_rep_residual[0];
@@ -442,6 +507,22 @@ void makeReproducabilityHist(std::string base_tray_id, bool drawplot) {
     ++count_index;
   }
   
+  // Check for available 3rd derivative data
+//  std::cout << "Checking tray " << t_blu << base_tray_id << t_def << " for 3rd der data...";
+//  char dir_3der[150];
+//  snprintf(dir_3der, 150, "../data/repsyst_robot/%s-robot-results/3rdder_%s_robot_tcorr.txt",base_tray_id,base_tray_id);
+//  struct stat check_dir;
+//  bool has_3der_data = false;
+//  if (stat(dir_3der, &check_dir) == 0) {
+//    has_3der_data = true;
+//    std::cout << "Found!" << std::endl;
+//  } else
+//    std::cout << "Not found, skipping..." << std::endl;
+//  
+//  // If the third derivative data exists, read it
+//  double data_3der[460]
+  
+  
   if (tray_indices.size() < 2) {
     std::cout << "No further tests found for this tray, results will not be statistically meaningful. Terminating..." << std::endl;
     return;
@@ -473,6 +554,7 @@ void makeReproducabilityHist(std::string base_tray_id, bool drawplot) {
       // find the average for these repeated measurements
       double avg_this_sipm_IV = 0;
       double avg_this_sipm_SPS = 0;
+      double avg_this_sipm_3der = 0;
       
       for (int i = 0; i < tray_indices.size(); ++i) {
         if (tray_indices[i] == -1) continue; // flag for bad tray, in case I need it later
@@ -481,10 +563,11 @@ void makeReproducabilityHist(std::string base_tray_id, bool drawplot) {
         if (gReader->GetVbdTestIndexIV(tray_indices[i], r, s, global_flag_run_at_25_celcius) == -999) {
           has_failed_measurements_IV[s/4][s%4] = true;
           std::pair<int,int> index = gReader->GetTrayIndexFromTestIndex(r, s);
-          std::cout << t_red << "Bad IV measurement" << t_def << " in tray index " << tray_indices[i] << ", with SiPM (";
-          std::cout << index.first << ',' << index.second << ")." << std::endl;
+//          std::cout << t_red << "Bad IV measurement" << t_def << " in tray index " << tray_indices[i] << ", with SiPM (";
+//          std::cout << index.first << ',' << index.second << ")." << std::endl;
           continue;
         }avg_this_sipm_IV += gReader->GetVbdTestIndexIV(tray_indices[i], r, s, global_flag_run_at_25_celcius);
+        
         
         if (reproducibility_skip_SPS) goto nextloop;
         
@@ -492,10 +575,21 @@ void makeReproducabilityHist(std::string base_tray_id, bool drawplot) {
         if (gReader->GetVbdTestIndexSPS(tray_indices[i], r, s, global_flag_run_at_25_celcius) == -999) {
           has_failed_measurements_SPS[s/4][s%4] = true;
           std::pair<int,int> index = gReader->GetTrayIndexFromTestIndex(r, s);
-          std::cout << t_red << "Bad SPS measurement" << t_def << " in tray " << gReader->GetTrayStrings()->at(tray_indices[i]);
-          std::cout << ", with SiPM (" << index.first << ',' << index.second << ")." << std::endl;
+//          std::cout << t_red << "Bad SPS measurement" << t_def << " in tray " << gReader->GetTrayStrings()->at(tray_indices[i]);
+//          std::cout << ", with SiPM (" << index.first << ',' << index.second << ")." << std::endl;
           continue;
         }avg_this_sipm_SPS += gReader->GetVbdTestIndexSPS(tray_indices[i], r, s, global_flag_run_at_25_celcius);
+        
+        if (reproducibility_skip_3der) goto nextloop;
+        
+        // Check for failed measurements and tally for later (3Der)
+        if (gReader->GetVbdTestIndex3Der(tray_indices[i], r, s) == -999) {
+          has_failed_measurements_IV[s/4][s%4] = true; // keep IV for convenience, I don't know why I made two arrays...
+          std::pair<int,int> index = gReader->GetTrayIndexFromTestIndex(r, s);
+//          std::cout << t_red << "Bad 3Der measurement" << t_def << " in tray index " << tray_indices[i] << ", with SiPM (";
+//          std::cout << index.first << ',' << index.second << ")." << std::endl;
+          continue;
+        }avg_this_sipm_3der += gReader->GetVbdTestIndex3Der(tray_indices[i], r, s);
         
       nextloop:
         // Tally total good SiPM tests
@@ -503,6 +597,7 @@ void makeReproducabilityHist(std::string base_tray_id, bool drawplot) {
       }// End of tray loop
       avg_this_sipm_IV /= total_trays;
       avg_this_sipm_SPS /= total_trays;
+      avg_this_sipm_3der /= total_trays;
       ylim = total_trays + 1.5;
       // IV histogram
       repetition_hists_IV[s/4][s%4] = new TH1D(Form("hist_IV_Vbr_set%i_(%i,%i)",r,(r*32 + s)/23,(r*32 + s)%23),
@@ -543,7 +638,7 @@ void makeReproducabilityHist(std::string base_tray_id, bool drawplot) {
       }
       
       // Fill the global histograms with residual/stdev data
-      double stdev[2] = {0,0};
+      double stdev[3] = {0};
       // only use SiPMs with all ok measurements for consistency
       if (!has_failed_measurements_IV[s/4][s%4] &&
           (!reproducibility_skip_SPS && !has_failed_measurements_SPS[s/4][s%4])) {
@@ -559,26 +654,35 @@ void makeReproducabilityHist(std::string base_tray_id, bool drawplot) {
           double dev_this_meas_SPS = gReader->GetVbdTestIndexSPS(tray_indices[i], r, s, global_flag_run_at_25_celcius) - avg_this_sipm_SPS;
           gHist_rep_residual[1]->Fill(dev_this_meas_SPS*1000);
           stdev[1] += dev_this_meas_SPS*dev_this_meas_SPS;
+          
+          // Add option to skip 3der if only IV,SPS data is of interest
+          if (reproducibility_skip_3der) continue;
+          double dev_this_meas_3der = gReader->GetVbdTestIndex3Der(tray_indices[i], r, s) - avg_this_sipm_3der;
+          gHist_rep_residual[2]->Fill(dev_this_meas_3der*1000);
+          stdev[2] += dev_this_meas_3der*dev_this_meas_3der;
         }// End of Histogram fill
         
         // Fill global stdev histogram
         gHist_rep_stdev[0]->Fill(std::sqrt(stdev[0])*1000); // IV
         if (!reproducibility_skip_SPS)
           gHist_rep_stdev[1]->Fill(std::sqrt(stdev[1])*1000); // SPS
-//        std::cout << "SPS error in cassette index " << s << " after computing : " << std::sqrt(stdev[1])*1000 << " mV" << std::endl;
+        if (!reproducibility_skip_3der)
+          gHist_rep_stdev[2]->Fill(std::sqrt(stdev[2])*1000); // SPS
         
         // Add stdev to error counter--for taking average later
         gRepError_IV[global_flag_run_at_25_celcius] += std::sqrt(stdev[0]); // IV
         if (!reproducibility_skip_SPS)
           gRepError_SPS[global_flag_run_at_25_celcius] += std::sqrt(stdev[1]); // SPS
+        if (!reproducibility_skip_3der)
+          gRepError_3der[global_flag_run_at_25_celcius] += std::sqrt(stdev[2]); // SPS
         
-        // Fitting to gaussian with LogLikelihood (best for low count hists)
         
-        // TODO
+        // Fill histogram with 3rd derivative data, if available
+        
+        
+        
       }// End of check for good SiPM tests
     }// End of cassette loop
-    
-    
     
     // Only draw plots if desired
     if (drawplot) {

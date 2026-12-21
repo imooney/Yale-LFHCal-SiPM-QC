@@ -19,12 +19,12 @@
 #define Emily_T_corr
 double parm_fit_IV[2] = {
   9.16539e-05,
-  5.57456e-05
+  5.57456e-05 // 5.3441700e-05
 };
 
 double parm_fit_SPS[2] = {
   -9.77426e-05,
-  5.11378e-05
+  5.57456e-05 // 5.11378e-05
 };
 
 #include "global_vars.hpp"
@@ -90,6 +90,22 @@ struct SPS_data {
   std::vector<float>* fit_parm_1;
 };// structdef :: SPS_data
 
+
+
+// Results of 3Der measurement for a full tray
+struct Der_data {
+  // SiPM tray row/index identifiers
+  std::string tray_note;
+  std::vector<int>* row;
+  std::vector<int>* col;
+  
+  // 3Der IV curve measurement
+  std::vector<float>* IV_3der_01;
+  std::vector<float>* IV_3der_10;
+};// structdef :: IV_data
+
+
+
 //========================================================================== SiPMDataReader class
 
 class SiPMDataReader {
@@ -111,6 +127,7 @@ private:
   // Data arrays in struct format
   std::vector<struct IV_data*>* IV_internal;
   std::vector<struct SPS_data*>* SPS_internal;
+  std::vector<struct Der_data*>* IV_3der_internal;
   
   // Flags for systematic analysis
   bool read_for_systematics; // TODO implement flags in reader
@@ -121,6 +138,7 @@ private:
   bool verbose_mode;           // Print a reasonable amount of info about processes as they occur
   bool print_IV_all_SiPMs;     // Print detailed IV test information for each SiPM in the batch list--large output
   bool print_SPS_all_SiPMs;    // Print detailed SPS test information for each SiPM in the batch list--large output
+  bool print_3Der_all_SiPMs;   // Print detailed 3rd Derivative test information for each SiPM in the batch list--large output
   
   // *---------------- Internal Helper Methods (Main I/O Handlers)
   
@@ -330,11 +348,13 @@ public:
     this->verbose_mode = true;
     this->print_IV_all_SiPMs = false;
     this->print_SPS_all_SiPMs = false;
+    this->print_3Der_all_SiPMs = false;
     
     this->tray_strings = new std::vector<std::string>();
     this->tray_modes = new std::vector<int>();
     this->IV_internal = new std::vector<struct IV_data*>();
     this->SPS_internal = new std::vector<struct SPS_data*>();
+    this->IV_3der_internal = new std::vector<struct Der_data*>();
     
     this->batch_data_file = new std::string();
     this->batch_data_dir = new std::string();
@@ -350,11 +370,13 @@ public:
     this->verbose_mode = true;
     this->print_IV_all_SiPMs = false;
     this->print_SPS_all_SiPMs = false;
+    this->print_3Der_all_SiPMs = false;
     
     this->tray_strings = new std::vector<std::string>();
     this->tray_modes = new std::vector<int>();
     this->IV_internal = new std::vector<struct IV_data*>();
     this->SPS_internal = new std::vector<struct SPS_data*>();
+    this->IV_3der_internal = new std::vector<struct Der_data*>();
     
     this->batch_data_file = new std::string(batch_file);
     GetBatchStrings();
@@ -364,21 +386,23 @@ public:
   
   // *---------------- Setters/Getters
   
-  void                          GetDataDebrecen()     {GetBatchStrings();}                    // Assumes data is formatted as in Debrecen test stand
-  void                          GetDataORNL()         {return;} // Not implemented -- no data from ORNL provided as of now.
-  std::vector<IV_data*>*        GetIV()               {return this->IV_internal;}
-  std::vector<SPS_data*>*       GetSPS()              {return this->SPS_internal;}
-  std::vector<std::string>*     GetTrayStrings()      {return this->tray_strings;}
-  std::vector<int>*             GetTrayModes()        {return this->tray_modes;}
+  void                                GetDataDebrecen()     {GetBatchStrings();}                    // Assumes data is formatted as in Debrecen test stand
+  void                                GetDataORNL()         {return;} // Not implemented -- no data from ORNL provided as of now.
+  std::vector<IV_data*>*              GetIV()               {return this->IV_internal;}
+  std::vector<SPS_data*>*             GetSPS()              {return this->SPS_internal;}
+  std::vector<Der_data*>*             Get3Der()             {return this->IV_3der_internal;}
+  std::vector<std::string>*           GetTrayStrings()      {return this->tray_strings;}
+  std::vector<int>*                   GetTrayModes()        {return this->tray_modes;}
   
-  void                          SetSystematicMode()   {this->read_for_systematics = true;}        // should be run before running GetDataDebrecen
-  void                          SetFlatTrayString()   {this->has_subscript_results = false;}      // do not automatically require "-results" in tray strings
-  void                          SetModifiedSPSFormat(){this->modified_SPS_output_format = true;}  // Account for 2 extra columns in the SPS data
-  void                          SetDefTrayString()    {this->has_subscript_results = true;}       // do require "-results" in tray strings (typical convention)
-  void                          SetVerbose()          {this->verbose_mode = true;}                // Print some small information about accessed data
-  void                          SetQuiet()            {this->verbose_mode = false;}               // Print essentially nothing to the terminal
-  void                          SetPrintIV()          {this->print_IV_all_SiPMs = true;}
-  void                          SetPrintSPS()         {this->print_SPS_all_SiPMs = true;}
+  void                                SetSystematicMode()   {this->read_for_systematics = true;}        // should be run before running GetDataDebrecen
+  void                                SetFlatTrayString()   {this->has_subscript_results = false;}      // do not automatically require "-results" in tray strings
+  void                                SetModifiedSPSFormat(){this->modified_SPS_output_format = true;}  // Account for 2 extra columns in the SPS data
+  void                                SetDefTrayString()    {this->has_subscript_results = true;}       // do require "-results" in tray strings (typical convention)
+  void                                SetVerbose()          {this->verbose_mode = true;}                // Print some small information about accessed data
+  void                                SetQuiet()            {this->verbose_mode = false;}               // Print essentially nothing to the terminal
+  void                                SetPrintIV()          {this->print_IV_all_SiPMs = true;}
+  void                                SetPrintSPS()         {this->print_SPS_all_SiPMs = true;}
+  void                                SetPrint3Der()        {this->print_3Der_all_SiPMs = true;}
 
   // *---------------- Dynamic/Interfacing Getters
   
@@ -458,9 +482,28 @@ public:
     }return this->SPS_internal->at(tray_index)->SPS_Vbd->at(32*set + cassette_index);
   }
   
+  
+  // Get the 3der Breakdown Voltage for a single SiPM using input tray index (i,j)
+  float GetVbdTrayIndex3Der(int tray_index, int row, int col, bool turn_on_voltage = true) {
+    if (turn_on_voltage) {
+      return this->IV_3der_internal->at(tray_index)->IV_3der_01->at(23*row + col);
+    }return this->IV_3der_internal->at(tray_index)->IV_3der_10->at(23*row + col);
+  }
+  
+  // Get the SPS Breakdown Voltage for a single SiPM using input cassette test index (set#, cassette#)
+  float GetVbdTestIndex3Der(int tray_index, int set, int cassette_index, bool turn_on_voltage = true) {
+    if (turn_on_voltage) {
+      return this->IV_3der_internal->at(tray_index)->IV_3der_01->at(32*set + cassette_index);
+    }return this->IV_3der_internal->at(tray_index)->IV_3der_10->at(32*set + cassette_index);
+  }
+  
   // Check if a given tray has a requested SiPM cassette test set (0-14)
+  // Check that at least one measurement exists in the set.
   bool HasSet(int tray_index, int set_index) {
-    return (this->IV_internal->at(tray_index)->IV_Vpeak->at(32*set_index) != -999);
+    if (set_index > 14) return false;
+    for (int i = 32*set_index; i < 32*(set_index + 1); ++i) {
+      if (this->IV_internal->at(tray_index)->IV_Vpeak->at(i) != -999) return true;
+    }return false;
   }
   
   
@@ -579,7 +622,7 @@ public:
         if (std::isnan(std::stof(entry))) continue; // nan handling in new output format
         double extracorr = 0;
 #ifdef Emily_T_corr
-        extracorr = parm_fit_IV[0] + parm_fit_IV[1] * (flattened_index - 230);
+        extracorr = parm_fit_IV[0] + parm_fit_IV[1] * (flattened_index);
 #endif
         if (entry.size() < 20) IV_Vpeak_local->at(flattened_index) = std::stof(entry) - extracorr;
         
@@ -762,7 +805,7 @@ public:
         if (std::isnan(std::stof(entry)) || std::stof(entry) < 10) continue; // Failed measurement, skip remaining data
         double extracorr = 0;
 #ifdef Emily_T_corr
-        extracorr = parm_fit_SPS[0] + parm_fit_SPS[1] * (flattened_index - 230);
+        extracorr = parm_fit_SPS[0] + parm_fit_SPS[1] * (flattened_index);
 #endif
         SPS_Vbd_local->at(flattened_index) = std::stof(entry) - extracorr;
         
@@ -822,6 +865,121 @@ public:
     if (verbose_mode) std::cout << "Finished gathering all SPS data." << std::endl;
     return;
   }// End of SiPMDataReader::ReadDataSPS
+  
+  
+  // Read all 3rd derivative IV data for the given valid trays obtained from I/O above
+  // Output data is stored as a vector of pointers to data storage structs
+  //
+  // Note that the 3Der data text file have the following column formats :
+  // col   row   SPS      3D_V01   3D_V10
+  // -------------Example:
+  // 0     0     37.8403  38.6267  34.4639
+  void ReadData3Der() {
+    // Store data as a vector of vectors
+    this->IV_3der_internal = new std::vector<Der_data*>();
+    
+    int i = 0;
+    if (verbose_mode) std::cout << "Gathering 3Der data for " << t_mgn << tray_strings->size() << t_def << " trays." << std::endl;
+    for (std::vector<std::string>::iterator it = tray_strings->begin(); it != tray_strings->end(); ++it) {
+      
+      // Form input file for this tray
+      char Der_file[150];
+      if (this->batch_data_dir->size() == 0) {    // No subdirectory
+        if (this->tray_modes->at(i) == 0) {       // Not robot data
+          if (this->has_subscript_results) snprintf(Der_file, 150, "../data/%s-results/3rdder_%s_robot_tcorr.txt",it->c_str(),it->c_str());
+          else                             snprintf(Der_file, 150, "../data/%s/3rdder_%s_robot_tcorr.txt",it->c_str(),it->c_str());
+        } else if (this->tray_modes->at(i) == 1) {// Is robot data
+          if (this->has_subscript_results) snprintf(Der_file, 150, "../data/%s-robot-results/3rdder_%s_robot_tcorr.txt",it->c_str(),it->c_str());
+          else                             snprintf(Der_file, 150, "../data/%s-robot/3rdder_%s_robot_tcorr.txt",it->c_str(),it->c_str());
+        }
+      } else {                                    // Has subdirectory
+        if (this->tray_modes->at(i) == 0) {       // Not robot data
+          if (this->has_subscript_results) snprintf(Der_file, 150, "../data/%s/%s-results/3rdder_%s_robot_tcorr.txt", batch_data_dir->c_str(),it->c_str(),it->c_str());
+          else                             snprintf(Der_file, 150, "../data/%s/%s/3rdder_%s_robot_tcorr.txt", batch_data_dir->c_str(),it->c_str(),it->c_str());
+        } else if (this->tray_modes->at(i) == 1) {// Is robot data
+          if (this->has_subscript_results) snprintf(Der_file, 150, "../data/%s/%s-robot-results/3rdder_%s_robot_tcorr.txt", batch_data_dir->c_str(),it->c_str(),it->c_str());
+          else                             snprintf(Der_file, 150, "../data/%s/%s-robot/3rdder_%s_robot_tcorr.txt", batch_data_dir->c_str(),it->c_str(),it->c_str());
+        }
+      }// End of possible directory tree
+      
+      // Report about tray status if in verbose mode
+      if (verbose_mode) {
+        std::cout << "Gathering IV data for tray ";
+        if (!this->tray_modes->at(i)) std::cout << t_grn;
+        else                               std::cout << t_cyn;
+        std::cout << *it << t_def << "...";
+      }
+      
+      // *-- data arrays to append to data struct
+      Der_data* current_data = new Der_data();
+      std::vector<int>*   row_local           = new std::vector<int>;
+      std::vector<int>*   col_local           = new std::vector<int>;
+      // IV 3rd Derivative measurement
+      std::vector<float>* IV_3der_01_local    = new std::vector<float>;
+      std::vector<float>* IV_3der_10_local    = new std::vector<float>;
+      
+      // initialize
+      for (int i = 0; i < NROW*NCOL; ++i) {
+        row_local->push_back(-999);
+        col_local->push_back(-999);
+        IV_3der_01_local->push_back(-999);
+        IV_3der_10_local->push_back(-999);
+        // -999: failed measurement or missing SiPM
+      }
+      
+      // *-- READ 3DER DATA FROM FILE
+      std::ifstream infile(Der_file);
+      
+      std::string data_line;
+      bool first_line = true;
+      for (int i = 0; i <= 6; ++i) getline(infile, data_line); // skip first lines--not data
+      while (getline(infile, data_line)) {
+        std::stringstream linestream(data_line);
+        std::string entry;
+        
+        getline(linestream, entry, '\t'); // 0: SIPM COL
+        int ccol = std::stoi(entry);
+        
+        getline(linestream, entry, '\t'); // 1: SIPM ROW
+        int crow = std::stoi(entry);
+        
+        // compute full index from row, column information
+        int flattened_index = crow*NCOL + ccol;
+        row_local->at(flattened_index) = crow;
+        col_local->at(flattened_index) = ccol;
+        
+        getline(linestream, entry, '\t'); // 2: SPS BREAKDOWN VOLTAGE
+        
+        getline(linestream, entry, '\t'); // 3: 3RD DERIVATIVE TURN ON (01)
+        IV_3der_01_local->at(flattened_index) = std::stof(entry);
+        
+        getline(linestream, entry, '\t'); // 4: 3RD DERIVATIVE TURN OFF (10)
+        IV_3der_10_local->at(flattened_index) = std::stof(entry);
+        
+        
+        if (print_3Der_all_SiPMs) {
+          std::cout << "SiPM " << *it << " (" << t_blu << crow << t_def << ',' << t_blu << ccol << t_def << ") [" << flattened_index << "] :: " << std::endl;
+          std::cout << "V_01 = " << IV_3der_01_local->at(flattened_index) << "V; " << "V_10 = " << IV_3der_10_local->at(flattened_index) << "V.\n\n";
+        }
+        
+      }// End of processing current SiPM line
+      
+      // Append array pointers and push back to data struct vector
+      current_data->row           = row_local;
+      current_data->col           = col_local;
+      current_data->IV_3der_01    = IV_3der_01_local;
+      current_data->IV_3der_10    = IV_3der_10_local;
+      IV_3der_internal->push_back(current_data);
+      
+      if (verbose_mode) std::cout << "Done." << std::endl;
+      ++i; // Counter for Robot bool
+    }// End of tray iterator
+    
+    // Assign global pointer and return
+    if (verbose_mode) std::cout << "Finished gathering all 3rd Derivative data." << std::endl;
+    return;
+  }// End of SiPMDataReader::ReadDataIV
+  
   
   // *---------------- Simple output formatters
   

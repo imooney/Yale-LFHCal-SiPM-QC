@@ -33,6 +33,10 @@
 //               -> Saving this for a future publication/study
 #define fit2
 
+
+// Set to run over repetition data
+#define systmode
+
 //========================================================================== Global Variables
 
 
@@ -47,7 +51,7 @@ char string_tempcorr[2][50] = {"#color[2]{#bf{NOT}} Temperature corrected to 25C
 char string_tempcorr_short[2][10] = {"raw","tcorr"};
 
 // Controls for the Savitzky-Golay filter
-int SG_poly_order = 3;
+int SG_poly_order = 4;
 int SG_window_oneside = 5; // Full convolution window size is 2r + 1
 const int nsmooths = 3;
 
@@ -151,11 +155,21 @@ void analyze_third_derivative() {
     std::cout << sg_coefs[c] << ' ';
   }std::cout << "}." << std::endl;
   
+#ifndef systmode
   // Set up the SiPM data reader
   const char* traylist_identifier = "production";
+  char prodstring[20] = "production";
   SiPMDataReader* finalReader = new SiPMDataReader();
   finalReader->SetSubDirectory(traylist_identifier);
   finalReader->ReadFile(Form("../data/batch_traylist_%s.txt",traylist_identifier));
+#else
+  // Set up the SiPM data reader
+  const char* traylist_identifier = "repsyst_robot";
+  char prodstring[20] = "systematic";
+  SiPMDataReader* finalReader = new SiPMDataReader();
+  finalReader->SetSubDirectory(traylist_identifier);
+  finalReader->ReadFile(Form("../data/syst_traylist_%s.txt",traylist_identifier));
+#endif
   finalReader->ReadDataIV();
   finalReader->ReadDataSPS();
   
@@ -273,13 +287,17 @@ void analyze_third_derivative() {
     // Check if this tray is robot or cassette data
     bool is_robot = (1 == finalReader->GetTrayModes()->at(i_tray));
     // Base relative location of IV binary files
-    char bin_base_directory[100];
-    snprintf(bin_base_directory, 100, "../data/IV_bin/production/%s_production",string_robotmode[is_robot]);\
+    char bin_base_directory[150];
+#ifndef systmode
+    snprintf(bin_base_directory, 150, "../data/IV_bin/production/%s_production",string_robotmode[is_robot]);
+#else
+    snprintf(bin_base_directory, 150, "../data/IV_bin/repeats_and_tests/%s_repeated",string_robotmode[is_robot]);
+#endif
     
     
     // Stat input directory for this tray
-    char basedir[100];
-    snprintf(basedir, 100, "%s/%s/binaries", bin_base_directory, trayno);
+    char basedir[150];
+    snprintf(basedir, 150, "%s/%s/binaries", bin_base_directory, trayno);
     struct stat check_dir;
     if (stat(basedir, &check_dir) != 0) {
       std::cout << "\033[31mError\033[39m :: Failed to find binary directory for tray {" << trayno << "}." << std::endl;
@@ -290,8 +308,8 @@ void analyze_third_derivative() {
     ntotal_possible[is_robot] += 460 - 400 * (finalReader->GetTrayStrings()->at(i_tray).compare("260409-1703") == 0);
     
     // Stat output directories for this tray
-    char outdir[100];
-    snprintf(outdir, 100, "../plots/3rdder/%s", trayno);
+    char outdir[150];
+    snprintf(outdir, 150, "../plots/3rdder/%s/%s",prodstring,trayno);
     if (stat(basedir, &check_dir) == 0) {
       std::filesystem::create_directory(outdir);
       
@@ -870,7 +888,7 @@ void analyze_third_derivative() {
 #ifdef finalplot
       // should only run for SiPM (3,0) of tray 251113-2101, the sample SiPM Michael chose
       if (i_SiPM == 69) {
-        char outfile_name[150];
+        char outfile_name[250];
         snprintf(outfile_name, 150,"%s/%s_%ismooth/IV_%s_3rdder_%s_%i_%i_%s_data.txt",
                  outdir,
                  string_robotmode[is_robot],
@@ -1099,6 +1117,44 @@ void analyze_third_derivative() {
       voltplot_limits[1] = voltplot_limits_static[1] - 10 * (1-is_robot);
     }
     
+    
+    
+    // *-- Write text file for this tray
+    
+    // Count good SiPMs (which don't fail 3rd derivative or SPS)
+    // and also write this data to a text file for later plotting
+    std::ofstream outfile(Form("%s/3rdder_%s_%s_%s.txt",
+                               outdir,
+                               gReader->GetTrayStrings()->at(i_tray).c_str(),
+                               string_robotmode[is_robot],
+                               string_tempcorr_short[flag_run_at_25_celcius]));
+    outfile << "3rd derivative method data\nFITMODE :: ";
+#ifdef fit1
+    outfile << "chi2 fitting.\n";
+#elifdef fit2
+    outfile << "peak fixing.\n";
+#endif
+    outfile << "EXCLUDED EARLY IV POINTS :: " << nskip << std::endl;
+    outfile << string_tempcorr[flag_run_at_25_celcius] << std::endl;
+    outfile << "row\tcol\tSPS\t3D_V01\t3D_V10\n\n";
+    for (int i = 0; i < 460; ++i) {
+      
+      if (corrdata_SPS[i] < 0) continue;
+      if (corrdata_3derV[i] < 0) continue;
+      
+      outfile << i % 23 << '\t' << i / 23 << '\t';
+      outfile << corrdata_SPS[i] << '\t';
+      outfile << corrdata_3derV[i] << '\t';
+      outfile << corrdata_3derH[i] << std::endl;
+    }outfile.close();
+    
+    
+    
+    
+    
+    
+    
+    
     // *-- plot histograms to represent the indexed SiPM test results
     
     // Set up the canvas/draw established hists
@@ -1314,7 +1370,8 @@ void analyze_third_derivative() {
                 color_robotmode[0],ntotal_goodfits[0], ntotal_SiPMs[0],
                 color_robotmode[1],ntotal_goodfits[1], ntotal_SiPMs[1]), 0.05, 0.97, false, kBlack, 0.02);
   
-  canvas_quad->SaveAs(Form("../plots/3rdder/3rdder_param_hist_%s.pdf",
+  canvas_quad->SaveAs(Form("../plots/3rdder/%s/3rdder_param_hist_%s.pdf",
+                           prodstring,
                            string_tempcorr_short[flag_run_at_25_celcius]));
   
   
@@ -1337,7 +1394,8 @@ void analyze_third_derivative() {
   drawText("Turn-off Voltage V_{10} = V_{01} - h", gPad->GetLeftMargin(), 1.04 - gPad->GetTopMargin());
   drawText(Form("%s", string_tempcorr[flag_run_at_25_celcius]), 0.98, 0.905, true, kBlack, 0.022);
   
-  gCanvas_solo->SaveAs(Form("../plots/3rdder/3rdder_turnoff_residuals_%s.pdf",
+  gCanvas_solo->SaveAs(Form("../plots/3rdder/%s/3rdder_turnoff_residuals_%s.pdf",
+                            prodstring,
                             string_tempcorr_short[flag_run_at_25_celcius]));
   
   // Resiudal histograms -- turn on voltage
@@ -1359,7 +1417,8 @@ void analyze_third_derivative() {
   drawText("Turn-on Voltage V_{01}", gPad->GetLeftMargin(), 1.04 - gPad->GetTopMargin());
   drawText(Form("%s", string_tempcorr[flag_run_at_25_celcius]), 0.98, 0.905, true, kBlack, 0.022);
   
-  gCanvas_solo->SaveAs(Form("../plots/3rdder/3rdder_turnon_residuals_%s.pdf",
+  gCanvas_solo->SaveAs(Form("../plots/3rdder/%s/3rdder_turnon_residuals_%s.pdf",
+                            prodstring,
                             string_tempcorr_short[flag_run_at_25_celcius]));
   
   
@@ -1398,7 +1457,8 @@ void analyze_third_derivative() {
   leg->AddEntry(hist_hratio_failed[1], "Robot (Failed)", "f");
   leg->Draw();
   
-  gCanvas_solo->SaveAs(Form("../plots/3rdder/3rdder_hist_hratio_%s.pdf",
+  gCanvas_solo->SaveAs(Form("../plots/3rdder/%s/3rdder_hist_hratio_%s.pdf",
+                            prodstring,
                             string_tempcorr_short[flag_run_at_25_celcius]));
   
   delete gCanvas_solo;
@@ -1428,7 +1488,8 @@ void analyze_third_derivative() {
     
     // Count good SiPMs (which don't fail 3rd derivative or SPS)
     // and also write this data to a text file for later plotting
-    std::ofstream outfile(Form("../plots/3rdder/3rdder_alldata_%s_%s.txt",
+    std::ofstream outfile(Form("../plots/3rdder/%s/3rdder_alldata_%s_%s.txt",
+                               prodstring,
                                string_robotmode[i_robot],
                                string_tempcorr_short[flag_run_at_25_celcius]));
     int total_good_SiPMs = 0;
@@ -1458,7 +1519,8 @@ void analyze_third_derivative() {
              gPad->GetLeftMargin(), 1.01 - gPad->GetTopMargin());
     drawText(Form("%s", string_tempcorr[flag_run_at_25_celcius]), 0.98, 0.905, true, kBlack, 0.022);
     
-    gCanvas_solo->SaveAs(Form("../plots/3rdder/3rdder_correlationV_%s_%s.pdf",
+    gCanvas_solo->SaveAs(Form("../plots/3rdder/%s/3rdder_correlationV_%s_%s.pdf",
+                              prodstring,
                               string_robotmode[i_robot],
                               string_tempcorr_short[flag_run_at_25_celcius]));
     
@@ -1484,7 +1546,8 @@ void analyze_third_derivative() {
              gPad->GetLeftMargin(), 1.01 - gPad->GetTopMargin());
     drawText(Form("%s", string_tempcorr[flag_run_at_25_celcius]), 0.98, 0.905, true, kBlack, 0.022);
     
-    gCanvas_solo->SaveAs(Form("../plots/3rdder/3rdder_correlationH_%s_%s.pdf",
+    gCanvas_solo->SaveAs(Form("../plots/3rdder/%s/3rdder_correlationH_%s_%s.pdf",
+                              prodstring,
                               string_robotmode[i_robot],
                               string_tempcorr_short[flag_run_at_25_celcius]));
     
